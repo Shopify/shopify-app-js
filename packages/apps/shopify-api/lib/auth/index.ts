@@ -11,6 +11,10 @@ import {
 } from './get-embedded-app-url';
 import {TokenExchange, tokenExchange} from './oauth/token-exchange';
 import {ClientCredentials, clientCredentials} from './oauth/client-credentials';
+import {
+  GlobalApiClientCredentials,
+  globalApiClientCredentials,
+} from './oauth/global-api-client-credentials';
 import {RefreshToken, refreshToken} from './oauth/refresh-token';
 import {
   migrateToExpiringToken,
@@ -35,6 +39,7 @@ export function shopifyAuth<Config extends ConfigInterface>(
     refreshToken: refreshToken(config),
     clientCredentials: clientCredentials(config),
     createClientAssertion: clientAssertion(config),
+    globalApiClientCredentials: globalApiClientCredentials(config),
   } as ShopifyAuth;
 
   return shopify;
@@ -52,4 +57,5 @@ export interface ShopifyAuth {
   refreshToken: RefreshToken;
   clientCredentials: ClientCredentials;
   createClientAssertion: CreateClientAssertion;
+  globalApiClientCredentials: GlobalApiClientCredentials;
 }
