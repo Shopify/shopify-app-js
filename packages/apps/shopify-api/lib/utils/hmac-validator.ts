@@ -57,12 +57,18 @@ function stringifyQueryForAdmin(query: AuthQuery): string {
   return processedQuery.stringify(true);
 }
 
+// Shopify signs app proxy requests by joining each param into a `key=value` string and sorting
+// those strings by code unit (Ruby's `Array#sort`). `localeCompare` would order them differently
+// (e.g. `Color` after `a`, `a=` before `a-b=`), rejecting genuine requests whose storefront URL
+// carries uppercase or punctuated param names.
 function stringifyQueryForAppProxy(query: AuthQuery): string {
   return Object.entries(query)
-    .sort(([val1], [val2]) => val1.localeCompare(val2))
-    .reduce((acc, [key, value]) => {
-      return `${acc}${key}=${Array.isArray(value) ? value.join(',') : value}`;
-    }, '');
+    .map(
+      ([key, value]) =>
+        `${key}=${Array.isArray(value) ? value.join(',') : value}`,
+    )
+    .sort()
+    .join('');
 }
 
 export function generateLocalHmac(config: ConfigInterface) {
