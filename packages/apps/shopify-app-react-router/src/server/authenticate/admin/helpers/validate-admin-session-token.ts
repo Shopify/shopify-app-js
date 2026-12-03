@@ -10,13 +10,27 @@ export async function validateAdminSessionToken(
   token: string,
 ): Promise<{payload: JwtPayload; shop: string}> {
   const payload = await validateSessionToken(params, request, token);
+  const shop = getAdminTokenShop(payload);
 
+  if (!shop) {
+    throw respondToInvalidSessionToken({params, request});
+  }
+
+  return {payload, shop};
+}
+
+/**
+ * Returns the shop of a session token issued by the shop's admin, or undefined
+ * for any other token, such as one from a checkout or customer account
+ * extension.
+ */
+export function getAdminTokenShop(payload: JwtPayload): string | undefined {
   if (
     typeof payload.dest !== 'string' ||
     typeof payload.iss !== 'string' ||
     !URL.canParse(payload.dest)
   ) {
-    throw respondToInvalidSessionToken({params, request});
+    return undefined;
   }
 
   const destination = new URL(payload.dest);
@@ -27,8 +41,8 @@ export async function validateAdminSessionToken(
     (payload.iss !== `${destination.origin}/admin` &&
       payload.iss !== `${destination.host}/admin`)
   ) {
-    throw respondToInvalidSessionToken({params, request});
+    return undefined;
   }
 
-  return {payload, shop: destination.hostname};
+  return destination.hostname;
 }

@@ -4,6 +4,7 @@ import {
   getJwt,
   getThrownResponse,
   testConfig,
+  TEST_SHOP,
 } from '../../../../__test-helpers';
 
 describe('JWT validation', () => {
@@ -118,6 +119,31 @@ describe('JWT validation', () => {
       new Request(APP_URL, {
         headers: {Authorization: `Bearer this_is_not_a_valid_token`},
       }),
+    );
+
+    // THEN
+    expect(response.status).toBe(401);
+  });
+
+  it.each([
+    [
+      'checkout token',
+      {iss: `https://${TEST_SHOP}/checkouts`, dest: TEST_SHOP},
+    ],
+    [
+      'checkout issuer with absolute destination',
+      {iss: `https://${TEST_SHOP}/checkouts`},
+    ],
+    ['issuer for another shop', {iss: 'https://other-shop.myshopify.io/admin'}],
+  ])('throws a 401 for a %s', async (_name, claims) => {
+    // GIVEN
+    const shopify = shopifyApp(testConfig());
+    const {token} = await getJwt(claims);
+
+    // WHEN
+    const response = await getThrownResponse(
+      async (request) => shopify.authenticate.public.pos(request),
+      new Request(APP_URL, {headers: {Authorization: `Bearer ${token}`}}),
     );
 
     // THEN

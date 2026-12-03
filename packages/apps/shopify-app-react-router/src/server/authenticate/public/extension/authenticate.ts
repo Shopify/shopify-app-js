@@ -7,12 +7,14 @@ import {
   ensureCORSHeadersFactory,
   getShopFromRequest,
 } from '../../helpers';
+import {getAdminTokenShop} from '../../admin/helpers/validate-admin-session-token';
 
 import {AuthenticateExtension, ExtensionContext} from './types';
 
 export function authenticateExtensionFactory(
   params: BasicParams,
   requestType: string,
+  {adminIssued = false}: {adminIssued?: boolean} = {},
 ): AuthenticateExtension {
   return async function authenticateExtension(
     request,
@@ -41,13 +43,25 @@ export function authenticateExtensionFactory(
       });
     }
 
+    const sessionToken = await validateSessionToken(
+      params,
+      request,
+      sessionTokenHeader,
+      {checkAudience: false, retryRequest: false},
+    );
+
+    if (adminIssued && !getAdminTokenShop(sessionToken)) {
+      logger.debug('Session token was not issued by the shop admin', {
+        shop: getShopFromRequest(request),
+      });
+      throw new Response(undefined, {
+        status: 401,
+        statusText: 'Unauthorized',
+      });
+    }
+
     return {
-      sessionToken: await validateSessionToken(
-        params,
-        request,
-        sessionTokenHeader,
-        {checkAudience: false, retryRequest: false},
-      ),
+      sessionToken,
       cors: ensureCORSHeadersFactory(params, request, corsHeaders),
     };
   };
