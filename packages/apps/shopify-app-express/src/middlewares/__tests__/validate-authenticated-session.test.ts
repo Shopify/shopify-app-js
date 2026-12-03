@@ -36,6 +36,7 @@ describe('validateAuthenticatedSession', () => {
       validJWT = await new SignJWT({
         dummy: 'data',
         aud: shopify.api.config.apiKey,
+        iss: `https://${shop}/admin`,
         dest: `https://${shop}`,
       })
         .setProtectedHeader({alg: 'HS256'})
