@@ -1,4 +1,5 @@
 import {Session} from '@shopify/shopify-api';
+import type {PoolOptions} from 'mysql2/promise';
 import {
   SessionStorage,
   RdbmsSessionStorageOptions,
@@ -10,6 +11,8 @@ import {MySqlSessionStorageMigrator} from './mysql-migrator';
 
 export interface MySQLSessionStorageOptions extends RdbmsSessionStorageOptions {
   connectionPoolLimit: number;
+  /** TLS settings passed to the mysql2 connection pool. */
+  ssl?: PoolOptions['ssl'];
 }
 
 const defaultMySQLSessionStorageOptions: MySQLSessionStorageOptions = {
@@ -144,6 +147,7 @@ export class MySQLSessionStorage implements SessionStorage {
       dbUrl,
       this.options.sessionTableName,
       this.options.connectionPoolLimit,
+      this.options.ssl,
     );
     await this.createTable();
   }
