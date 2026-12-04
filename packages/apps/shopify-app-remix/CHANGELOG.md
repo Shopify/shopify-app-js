@@ -1,5 +1,14 @@
 # @shopify/shopify-app-remix
 
+## 6.0.8
+
+### Patch Changes
+
+- 63d1b89: Harden `authenticate.pos`
+- Updated dependencies [3b47bf4]
+  - @shopify/shopify-api@15.1.4
+  - @shopify/shopify-app-session-storage@7.0.6
+
 ## 6.0.7
 
 ### Patch Changes

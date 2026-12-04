@@ -1,5 +1,14 @@
 # @shopify/shopify-app-react-router
 
+## 4.0.6
+
+### Patch Changes
+
+- 63d1b89: Harden `authenticate.pos`
+- Updated dependencies [3b47bf4]
+  - @shopify/shopify-api@15.1.4
+  - @shopify/shopify-app-session-storage@7.0.6
+
 ## 4.0.5
 
 ### Patch Changes
