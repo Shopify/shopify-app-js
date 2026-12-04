@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.0.8
+
+### Patch Changes
+
+- 3b47bf4: Harden methods that verify an admin id token.
+- Updated dependencies [3b47bf4]
+  - @shopify/shopify-api@15.1.4
+  - @shopify/shopify-app-session-storage@7.0.6
+  - @shopify/shopify-app-session-storage-memory@8.0.6
+
 ## 8.0.7
 
 ### Patch Changes

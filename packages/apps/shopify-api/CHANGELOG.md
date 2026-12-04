@@ -1,5 +1,11 @@
 # Changelog
 
+## 15.1.4
+
+### Patch Changes
+
+- 3b47bf4: Harden methods that verify an admin id token.
+
 ## 15.1.3
 
 ### Patch Changes
