@@ -87,6 +87,32 @@ describe('authorize.session token header path', () => {
   );
 
   describe('logging', () => {
+    it('does not log the session token', async () => {
+      // GIVEN
+      const logFn = jest.fn();
+      const shopify = shopifyApp(
+        testConfig({logger: {log: logFn, level: LogSeverity.Debug}}),
+      );
+      await setUpValidSession(shopify.sessionStorage);
+
+      // WHEN
+      const {token} = await getJwt();
+      await shopify.authenticate.admin(
+        new Request(APP_URL, {
+          headers: {Authorization: `Bearer ${token}`},
+        }),
+      );
+
+      // THEN
+      expect(logFn).toHaveBeenCalledWith(
+        LogSeverity.Debug,
+        expect.stringContaining('Attempting to authenticate session token'),
+      );
+      for (const [, message] of logFn.mock.calls) {
+        expect(message).not.toContain(token);
+      }
+    });
+
     it('logs the shop from the session token instead of null', async () => {
       // GIVEN
       const logFn = jest.fn();
