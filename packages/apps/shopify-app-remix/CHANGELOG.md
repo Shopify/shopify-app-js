@@ -1,5 +1,17 @@
 # @shopify/shopify-app-remix
 
+## 6.1.0
+
+### Minor Changes
+
+- e8e4bc0: Require Node.js `^22.20.0 || >=24.5.0` (OpenSSL 3.5+) so apps can negotiate post-quantum TLS key exchange (`X25519MLKEM768`).
+
+### Patch Changes
+
+- Updated dependencies [e8e4bc0]
+  - @shopify/shopify-api@15.2.0
+  - @shopify/shopify-app-session-storage@7.0.7
+
 ## 6.0.8
 
 ### Patch Changes

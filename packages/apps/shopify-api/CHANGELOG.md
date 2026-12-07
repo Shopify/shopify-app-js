@@ -1,5 +1,11 @@
 # Changelog
 
+## 15.2.0
+
+### Minor Changes
+
+- e8e4bc0: Require Node.js `^22.20.0 || >=24.5.0` (OpenSSL 3.5+) so apps can negotiate post-quantum TLS key exchange (`X25519MLKEM768`).
+
 ## 15.1.4
 
 ### Patch Changes
