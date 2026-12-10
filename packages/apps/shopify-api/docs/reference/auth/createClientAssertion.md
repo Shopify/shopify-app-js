@@ -79,11 +79,11 @@ The private signing key. The algorithm is chosen from the key rather than from a
 
 | Key                                                      | Algorithm |
 | -------------------------------------------------------- | --------- |
-| RSASSA-PKCS1-v1_5, SHA-256, modulus of 2048 bits or more | `RS256`   |
+| RSASSA-PKCS1-v1_5, SHA-256, modulus of 3072 bits or more | `RS256`   |
 
 ECDSA keys (ES256) are rejected. Shopify requires an RSA key of at least 3072 bits for newly registered client-assertion keys; an existing EC key can still be used if your app signs the assertion itself.
 
-Anything else is rejected, including public keys, keys without the `sign` usage, RSA keys below 2048 bits, RSA-PSS keys, and HMAC secrets.
+Anything else is rejected, including public keys, keys without the `sign` usage, RSA keys below 3072 bits, RSA-PSS keys, and HMAC secrets.
 
 ### lifetimeSeconds
 

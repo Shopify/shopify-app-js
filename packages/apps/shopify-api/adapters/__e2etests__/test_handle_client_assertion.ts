@@ -14,7 +14,7 @@ const CANONICAL_AUDIENCE =
 const CLIENT_ID = 'E2eClientId';
 const KID = 'E2eKid';
 const ECDSA_KEY_MESSAGE =
-  'createClientAssertion no longer supports ECDSA keys (ES256). Sign with an RSASSA-PKCS1-v1_5 SHA-256 key (RS256) with a modulus of 3072 bits or more.';
+  'createClientAssertion no longer supports ECDSA keys (ES256). Use an RSA key of at least 3072 bits (RS256).';
 
 interface CheckResult {
   testPassed: boolean;
@@ -28,7 +28,7 @@ export const handleClientAssertionTest = async (): Promise<CheckResult> => {
     const {privateKey, publicKey} = (await crypto.subtle.generateKey(
       {
         name: 'RSASSA-PKCS1-v1_5',
-        modulusLength: 2048,
+        modulusLength: 3072,
         publicExponent: new Uint8Array([1, 0, 1]),
         hash: 'SHA-256',
       },

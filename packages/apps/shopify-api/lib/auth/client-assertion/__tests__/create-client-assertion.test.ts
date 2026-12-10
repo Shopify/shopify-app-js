@@ -17,14 +17,14 @@ const CLIENT_ID = 'test-client-id';
 const KID = 'production-2026-10';
 // Several distinct rejections share this message, so the class alone does not say which one fired.
 const SUPPORTED_KEY_MESSAGE =
-  'createClientAssertion requires a private signing CryptoKey: RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 2048 bits.';
+  'createClientAssertion requires a private signing CryptoKey: RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 3072 bits.';
 const ECDSA_KEY_MESSAGE =
-  'createClientAssertion no longer supports ECDSA keys (ES256). Sign with an RSASSA-PKCS1-v1_5 SHA-256 key (RS256) with a modulus of 3072 bits or more.';
+  'createClientAssertion no longer supports ECDSA keys (ES256). Use an RSA key of at least 3072 bits (RS256).';
 const SIGN_USAGE_MESSAGE =
   'createClientAssertion requires a CryptoKey that allows the "sign" usage.';
 
 // Test-only keys, generated per test. These never leave the process.
-async function rsaKeyPair(modulusLength = 2048): Promise<CryptoKeyPair> {
+async function rsaKeyPair(modulusLength = 3072): Promise<CryptoKeyPair> {
   return crypto.subtle.generateKey(
     {
       name: 'RSASSA-PKCS1-v1_5',
@@ -303,15 +303,17 @@ describe('createClientAssertion', () => {
       ).rejects.toThrow(ECDSA_KEY_MESSAGE);
     });
 
-    test('rejects an RSA key below 2048 bits', async () => {
-      const {privateKey} = await rsaKeyPair(1024);
+    test('rejects an RSA key below 3072 bits', async () => {
+      const {privateKey} = await rsaKeyPair(2048);
 
       await expect(
         createClientAssertion(optionsFor(privateKey)),
       ).rejects.toThrow(ShopifyErrors.InvalidClientAssertionError);
       await expect(
         createClientAssertion(optionsFor(privateKey)),
-      ).rejects.toThrow(SUPPORTED_KEY_MESSAGE);
+      ).rejects.toThrow(
+        'createClientAssertion got an RSA key of 2048 bits. Use an RSA key of at least 3072 bits.',
+      );
     });
 
     test.each(['P-384', 'P-521'])(
@@ -332,7 +334,7 @@ describe('createClientAssertion', () => {
       const {privateKey} = (await crypto.subtle.generateKey(
         {
           name: 'RSA-PSS',
-          modulusLength: 2048,
+          modulusLength: 3072,
           publicExponent: new Uint8Array([1, 0, 1]),
           hash: 'SHA-256',
         },
@@ -352,7 +354,7 @@ describe('createClientAssertion', () => {
       const {privateKey} = (await crypto.subtle.generateKey(
         {
           name: 'RSASSA-PKCS1-v1_5',
-          modulusLength: 2048,
+          modulusLength: 3072,
           publicExponent: new Uint8Array([1, 0, 1]),
           hash: 'SHA-512',
         },
@@ -402,7 +404,7 @@ describe('createClientAssertion', () => {
       const {privateKey} = (await crypto.subtle.generateKey(
         {
           name: 'RSA-OAEP',
-          modulusLength: 2048,
+          modulusLength: 3072,
           publicExponent: new Uint8Array([1, 0, 1]),
           hash: 'SHA-256',
         },
