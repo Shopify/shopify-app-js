@@ -23,7 +23,7 @@ const ECDSA_KEY_MESSAGE =
 const SIGN_USAGE_MESSAGE =
   'createClientAssertion requires a CryptoKey that allows the "sign" usage.';
 
-// Test-only keys, generated per test. These never leave the process.
+// Test-only keys. These never leave the process.
 async function rsaKeyPair(modulusLength = 3072): Promise<CryptoKeyPair> {
   return crypto.subtle.generateKey(
     {
@@ -53,9 +53,17 @@ function paramsFor(privateKey: CryptoKey): ClientAssertionParams {
 }
 
 describe('createClientAssertion', () => {
+  // Generating a 3072-bit RSA key is slow, so the tests that only need a supported key share one.
+  // The key-size and algorithm cases still generate their own.
+  let defaultKeyPair: CryptoKeyPair;
+
+  beforeAll(async () => {
+    defaultKeyPair = await rsaKeyPair();
+  });
+
   describe('with an RSA key', () => {
     test('creates an RS256 assertion that verifies against the public key', async () => {
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await createClientAssertion(optionsFor(privateKey));
 
@@ -94,7 +102,7 @@ describe('createClientAssertion', () => {
       const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(nowMs);
 
       try {
-        const {privateKey, publicKey} = await rsaKeyPair();
+        const {privateKey, publicKey} = defaultKeyPair;
 
         const assertion = await createClientAssertion(optionsFor(privateKey));
         const {payload} = await jwtVerify(assertion, publicKey, {
@@ -111,7 +119,7 @@ describe('createClientAssertion', () => {
     });
 
     test('sets exactly the header and claims the server requires', async () => {
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await createClientAssertion(optionsFor(privateKey));
 
@@ -140,7 +148,7 @@ describe('createClientAssertion', () => {
     });
 
     test('honours a valid custom lifetime', async () => {
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await createClientAssertion({
         ...optionsFor(privateKey),
@@ -158,7 +166,7 @@ describe('createClientAssertion', () => {
       const verifyOptions = {currentDate: new Date(nowMs)};
 
       try {
-        const {privateKey, publicKey} = await rsaKeyPair();
+        const {privateKey, publicKey} = defaultKeyPair;
         const options = optionsFor(privateKey);
 
         const first = await jwtVerify(
@@ -185,7 +193,7 @@ describe('createClientAssertion', () => {
       ['an upper-case label', 'EXAMPLE.myshopify.com'],
       ['a mixed-case label', 'ExAmPlE.MyShopify.Com'],
     ])('lower-cases %s in the audience', async (_label, shop) => {
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await createClientAssertion({
         ...optionsFor(privateKey),
@@ -203,7 +211,7 @@ describe('createClientAssertion', () => {
     });
 
     test('rejects a non-ASCII host rather than folding it into another shop', async () => {
-      const {privateKey} = await rsaKeyPair();
+      const {privateKey} = defaultKeyPair;
       // U+212A KELVIN SIGN lower-cases to "k", so this names a different, real-looking shop.
       const kelvinShop = 'sho\u212A.myshopify.com';
 
@@ -215,7 +223,7 @@ describe('createClientAssertion', () => {
     });
 
     test('does not change the case of clientId or kid', async () => {
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await createClientAssertion({
         shop: 'EXAMPLE.myshopify.com',
@@ -242,7 +250,7 @@ describe('createClientAssertion', () => {
       ['a domain with a trailing slash', 'test-shop.myshopify.com/'],
       ['an empty string', ''],
     ])('rejects %s as the shop', async (_label, shop) => {
-      const {privateKey} = await rsaKeyPair();
+      const {privateKey} = defaultKeyPair;
 
       await expect(
         createClientAssertion({...optionsFor(privateKey), shop}),
@@ -255,7 +263,7 @@ describe('createClientAssertion', () => {
       ['an empty kid', {kid: ''}],
       ['a blank kid', {kid: '  '}],
     ])('rejects %s', async (_label, overrides) => {
-      const {privateKey} = await rsaKeyPair();
+      const {privateKey} = defaultKeyPair;
 
       await expect(
         createClientAssertion({...optionsFor(privateKey), ...overrides}),
@@ -271,7 +279,7 @@ describe('createClientAssertion', () => {
     ])(
       'rejects %s as the lifetime, without clamping',
       async (_label, value) => {
-        const {privateKey} = await rsaKeyPair();
+        const {privateKey} = defaultKeyPair;
 
         await expect(
           createClientAssertion({
@@ -285,7 +293,7 @@ describe('createClientAssertion', () => {
 
   describe('with an unsupported key', () => {
     test('rejects a public key', async () => {
-      const {publicKey} = await rsaKeyPair();
+      const {publicKey} = defaultKeyPair;
 
       await expect(
         createClientAssertion(optionsFor(publicKey)),
@@ -429,7 +437,7 @@ describe('createClientAssertion', () => {
     ])(
       'rejects an object that is not a CryptoKey: %s',
       async (_label, usages) => {
-        const {privateKey} = await rsaKeyPair();
+        const {privateKey} = defaultKeyPair;
         const key = {
           type: privateKey.type,
           algorithm: privateKey.algorithm,
@@ -464,7 +472,7 @@ describe('createClientAssertion', () => {
   describe('as shopify.auth.createClientAssertion', () => {
     test('signs the same assertion as the plain function', async () => {
       const shopify = shopifyApi(testConfig());
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await shopify.auth.createClientAssertion(
         optionsFor(privateKey),
@@ -483,7 +491,7 @@ describe('createClientAssertion', () => {
 
     test('defaults the client ID to the configured apiKey', async () => {
       const shopify = shopifyApi(testConfig());
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await shopify.auth.createClientAssertion(
         paramsFor(privateKey),
@@ -500,7 +508,7 @@ describe('createClientAssertion', () => {
 
     test('prefers an explicit client ID over the configured apiKey', async () => {
       const shopify = shopifyApi(testConfig());
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await shopify.auth.createClientAssertion(
         optionsFor(privateKey),
@@ -529,7 +537,7 @@ describe('createClientAssertion', () => {
       'accepts %s, like the rest of the library does',
       async (_label, shop, expectedHost) => {
         const shopify = shopifyApi(testConfig());
-        const {privateKey, publicKey} = await rsaKeyPair();
+        const {privateKey, publicKey} = defaultKeyPair;
 
         const assertion = await shopify.auth.createClientAssertion({
           shop,
@@ -558,7 +566,7 @@ describe('createClientAssertion', () => {
           ],
         }),
       );
-      const {privateKey, publicKey} = await rsaKeyPair();
+      const {privateKey, publicKey} = defaultKeyPair;
 
       const assertion = await shopify.auth.createClientAssertion({
         shop: 'test-shop.myshopify.io',
@@ -576,7 +584,7 @@ describe('createClientAssertion', () => {
 
     test('rejects a non-ASCII host rather than folding it into another shop', async () => {
       const shopify = shopifyApi(testConfig());
-      const {privateKey} = await rsaKeyPair();
+      const {privateKey} = defaultKeyPair;
 
       await expect(
         shopify.auth.createClientAssertion({
@@ -588,7 +596,7 @@ describe('createClientAssertion', () => {
 
     test('rejects a shop that is not on a trusted domain', async () => {
       const shopify = shopifyApi(testConfig());
-      const {privateKey} = await rsaKeyPair();
+      const {privateKey} = defaultKeyPair;
 
       await expect(
         shopify.auth.createClientAssertion({
@@ -600,7 +608,7 @@ describe('createClientAssertion', () => {
 
     test('rejects a blank client ID rather than falling back to the apiKey', async () => {
       const shopify = shopifyApi(testConfig());
-      const {privateKey} = await rsaKeyPair();
+      const {privateKey} = defaultKeyPair;
 
       await expect(
         shopify.auth.createClientAssertion({
@@ -613,7 +621,7 @@ describe('createClientAssertion', () => {
 
   describe('error safety', () => {
     test('keeps key material out of the error it throws', async () => {
-      const {privateKey} = await rsaKeyPair();
+      const {privateKey} = defaultKeyPair;
 
       const error = (await createClientAssertion({
         ...optionsFor(privateKey),
