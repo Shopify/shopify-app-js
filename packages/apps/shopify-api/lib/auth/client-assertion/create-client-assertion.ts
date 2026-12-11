@@ -1,4 +1,4 @@
-import {SignJWT} from 'jose';
+import {SignJWT, base64url} from 'jose';
 
 import {ConfigInterface} from '../../base-types';
 import * as ShopifyErrors from '../../error';
@@ -26,7 +26,10 @@ export interface CreateClientAssertionOptions {
    */
   kid: string;
   /**
-   * The app's private signing key: RSASSA-PKCS1-v1_5 with SHA-256, or ECDSA P-256.
+   * The app's private signing key: ML-DSA-65, RSASSA-PKCS1-v1_5 with SHA-256, or ECDSA P-256.
+   *
+   * An ML-DSA-65 key needs a runtime whose Web Crypto API implements ML-DSA, such as Node.js 24.7 or
+   * later.
    *
    * Signing with ECDSA P-256 (ES256) or RSA keys shorter than 3072 bits is deprecated and emits a
    * one-time warning per process. Rotate to an ML-DSA-65 key or an RSA key of at least 3072 bits.
@@ -46,6 +49,8 @@ const DEFAULT_LIFETIME_SECONDS = 60;
 const MAX_LIFETIME_SECONDS = 300;
 const MIN_RSA_MODULUS_LENGTH = 2048;
 const RECOMMENDED_MIN_RSA_MODULUS_LENGTH = 3072;
+// The `alg` of RFC 9964 for ML-DSA-65, the only ML-DSA parameter set that Shopify verifies.
+const ML_DSA_65 = 'ML-DSA-65';
 const TOKEN_ENDPOINT_PATH = '/admin/oauth/access_token';
 const CANONICAL_SHOP_DOMAIN = /^[a-z0-9][a-z0-9-_]*\.myshopify\.com$/;
 
@@ -66,7 +71,7 @@ export function resetDeprecatedKeyWarnings(): void {
 }
 
 const SUPPORTED_KEY_MESSAGE =
-  'createClientAssertion requires a private signing CryptoKey: RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 2048 bits, or ECDSA P-256.';
+  'createClientAssertion requires a private signing CryptoKey: ML-DSA-65, RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 2048 bits, or ECDSA P-256.';
 
 const CRYPTO_KEY_MESSAGE =
   'createClientAssertion requires a WebCrypto CryptoKey. A Node KeyObject is not accepted: import the key with crypto.subtle.importKey, or with jose v6 or later, whose importPKCS8 and importJWK return a CryptoKey.';
@@ -163,22 +168,46 @@ async function signClientAssertion({
   const deprecatedKeyKind = deprecatedKeyKindFor(privateKey, alg);
 
   const issuedAt = Math.floor(Date.now() / 1000);
+  const header = {alg, typ: 'JWT', kid: keyId};
+  const claims = {
+    iss: clientIdentifier,
+    sub: clientIdentifier,
+    aud: audience,
+    jti: crypto.randomUUID(),
+    iat: issuedAt,
+    exp: issuedAt + lifetime,
+  };
 
-  const assertion = await new SignJWT()
-    .setProtectedHeader({alg, typ: 'JWT', kid: keyId})
-    .setIssuer(clientIdentifier)
-    .setSubject(clientIdentifier)
-    .setAudience(audience)
-    .setJti(crypto.randomUUID())
-    .setIssuedAt(issuedAt)
-    .setExpirationTime(issuedAt + lifetime)
-    .sign(privateKey);
+  const assertion =
+    alg === ML_DSA_65
+      ? await signWithMlDsa65(privateKey, header, claims)
+      : await new SignJWT(claims).setProtectedHeader(header).sign(privateKey);
 
   if (deprecatedKeyKind) {
     await warnDeprecatedKeyOnce(deprecatedKeyKind, config);
   }
 
   return assertion;
+}
+
+// `jose` v5 has no ML-DSA, so this builds the compact JWS with its encoder and signs it with the
+// runtime's Web Crypto API, which holds the key. The header and claims are the ones the RS256 path
+// passes to `SignJWT`.
+async function signWithMlDsa65(
+  privateKey: CryptoKey,
+  header: {alg: string; typ: string; kid: string},
+  claims: {[claim: string]: string | number},
+): Promise<string> {
+  const signingInput = `${base64url.encode(JSON.stringify(header))}.${base64url.encode(JSON.stringify(claims))}`;
+  // No context: pure ML-DSA with the empty context string, which is how RFC 9964 signs a JWS and
+  // what Shopify verifies.
+  const signature = await crypto.subtle.sign(
+    {name: ML_DSA_65},
+    privateKey,
+    new TextEncoder().encode(signingInput),
+  );
+
+  return `${signingInput}.${base64url.encode(new Uint8Array(signature))}`;
 }
 
 function deprecatedKeyKindFor(
@@ -303,7 +332,9 @@ function validateLifetime(lifetimeSeconds: number): number {
   return lifetimeSeconds;
 }
 
-function algorithmFor(privateKey: CryptoKey): 'RS256' | 'ES256' {
+function algorithmFor(
+  privateKey: CryptoKey,
+): typeof ML_DSA_65 | 'RS256' | 'ES256' {
   if (
     !privateKey ||
     typeof privateKey !== 'object' ||
@@ -329,6 +360,13 @@ function algorithmFor(privateKey: CryptoKey): 'RS256' | 'ES256' {
   const algorithm = privateKey.algorithm;
 
   switch (algorithm?.name) {
+    case ML_DSA_65:
+      return ML_DSA_65;
+    case 'ML-DSA-44':
+    case 'ML-DSA-87':
+      throw new ShopifyErrors.InvalidClientAssertionError(
+        `createClientAssertion got an ${algorithm.name} key. Use an ML-DSA-65 key, or an RSA key of at least 3072 bits.`,
+      );
     case 'RSASSA-PKCS1-v1_5': {
       const {hash, modulusLength} = algorithm as RsaHashedKeyAlgorithm;
 

@@ -14,6 +14,11 @@ import {canonicalizeHeaders, setAbstractFetchFunc} from '../../../../runtime';
 import {mockTestRequests} from '../../../../adapters/mock/mock_test_requests';
 import {mockRequestCapture} from '../../../../adapters/mock/mock_request_capture';
 import {mockFetch} from '../../../../adapters/mock/adapter';
+import {
+  ML_DSA_IN_WEB_CRYPTO,
+  mlDsaKeyPair,
+  verifyMlDsa65Assertion,
+} from '../../client-assertion/__tests__/ml-dsa-helpers';
 
 const CLIENT_ASSERTION_TYPE =
   'urn:ietf:params:oauth:client-assertion-type:jwt-bearer';
@@ -518,6 +523,40 @@ describe('clientCredentials', () => {
       expect(payload.aud).toBe(request.url);
       expect(session.accessToken).toBe(successResponse.access_token);
     });
+
+    (ML_DSA_IN_WEB_CRYPTO ? test : test.skip)(
+      'sends an ML-DSA-65 assertion it signed as it is',
+      async () => {
+        const shopify = shopifyApi(testConfig());
+        const {privateKey, publicKey} = await mlDsaKeyPair();
+
+        const clientAssertion = await shopify.auth.createClientAssertion({
+          shop,
+          kid,
+          privateKey,
+        });
+
+        queueMockResponse(JSON.stringify(successResponse));
+
+        const {session} = await shopify.auth.clientCredentials({
+          shop,
+          clientAssertion,
+        });
+
+        const request = mockTestRequests.getRequest()!;
+        const body = JSON.parse(request.body as string);
+        const {verified, protectedHeader, payload} =
+          await verifyMlDsa65Assertion(clientAssertion, publicKey);
+
+        expect(body.client_assertion).toBe(clientAssertion);
+        expect(body.client_assertion_type).toBe(CLIENT_ASSERTION_TYPE);
+        expect(verified).toBe(true);
+        expect(protectedHeader.alg).toBe('ML-DSA-65');
+        expect(payload.aud).toBe(request.url);
+        expect(payload.iss).toBe(body.client_id);
+        expect(session.accessToken).toBe(successResponse.access_token);
+      },
+    );
 
     test('never sends the configured client secret, anywhere in the request', async () => {
       // A value that cannot occur by accident, so this fails loudly if the secret ever leaks onto

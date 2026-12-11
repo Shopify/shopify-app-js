@@ -50,7 +50,7 @@ If you replace the fetch implementation with [`setAbstractFetchFunc`](../../../r
 A `401 invalid_client` response means the assertion was rejected. The response doesn't say why, so check that:
 
 1. The `kid` names an active key registered for this app.
-2. The assertion was signed with that key's private key.
+2. The assertion was signed with that key's private key, and its `alg` header is the algorithm of that key: `ML-DSA-65`, `RS256`, or `ES256`.
 3. The `aud` is `https://{the shop's permanent domain}/admin/oauth/access_token`, which is not necessarily the host your app posted to.
 4. The `iss` and `sub` are the `client_id` the request sends.
 5. The assertion is new. Each one can only be used once.
