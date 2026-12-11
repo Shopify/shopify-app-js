@@ -116,7 +116,7 @@ const {session} = await shopify.auth.clientCredentials({
 });
 ```
 
-The request then sends the assertion and no client secret. Your app can sign the assertion itself — in a KMS, for example — or call [shopify.auth.createClientAssertion](../reference/auth/createClientAssertion.md), which signs one with an `RS256` or `ES256` key your app owns.
+The request then sends the assertion and no client secret. Your app can sign the assertion itself — in a KMS, for example — or call [shopify.auth.createClientAssertion](../reference/auth/createClientAssertion.md), which signs one with an `RS256` key your app owns. The helper rejects ECDSA keys (ES256).
 
 An assertion can only be used once. Each attempt needs a newly created assertion, so a failed request means signing a new one rather than sending the same string again.
 

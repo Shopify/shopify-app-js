@@ -24,7 +24,7 @@ export interface CreateClientAssertionOptions {
    */
   kid: string;
   /**
-   * The app's private signing key: RSASSA-PKCS1-v1_5 with SHA-256, or ECDSA P-256.
+   * The app's private signing key: RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 3072 bits.
    *
    * The key is used for this call only. It is never stored, logged, or sent anywhere.
    */
@@ -39,12 +39,14 @@ export interface CreateClientAssertionOptions {
 
 const DEFAULT_LIFETIME_SECONDS = 60;
 const MAX_LIFETIME_SECONDS = 300;
-const MIN_RSA_MODULUS_LENGTH = 2048;
+const MIN_RSA_MODULUS_LENGTH = 3072;
 const TOKEN_ENDPOINT_PATH = '/admin/oauth/access_token';
 const CANONICAL_SHOP_DOMAIN = /^[a-z0-9][a-z0-9-_]*\.myshopify\.com$/;
 
 const SUPPORTED_KEY_MESSAGE =
-  'createClientAssertion requires a private signing CryptoKey: RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 2048 bits, or ECDSA P-256.';
+  'createClientAssertion requires a private signing CryptoKey: RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 3072 bits.';
+const ECDSA_KEY_MESSAGE =
+  'createClientAssertion no longer supports ECDSA keys (ES256). Use an RSA key of at least 3072 bits (RS256).';
 
 const CRYPTO_KEY_MESSAGE =
   'createClientAssertion requires a WebCrypto CryptoKey. A Node KeyObject is not accepted: import the key with crypto.subtle.importKey, or with jose v6 or later, whose importPKCS8 and importJWK return a CryptoKey.';
@@ -221,12 +223,18 @@ function validateLifetime(lifetimeSeconds: number): number {
   return lifetimeSeconds;
 }
 
-function algorithmFor(privateKey: CryptoKey): 'RS256' | 'ES256' {
-  if (
-    !privateKey ||
-    typeof privateKey !== 'object' ||
-    privateKey.type !== 'private'
-  ) {
+function algorithmFor(privateKey: CryptoKey): 'RS256' {
+  if (!privateKey || typeof privateKey !== 'object') {
+    throw new ShopifyErrors.InvalidClientAssertionError(SUPPORTED_KEY_MESSAGE);
+  }
+
+  // Checked before the key's type, so an app that signed with ES256 is told what to use instead
+  // whether it passed the private or the public half of its key.
+  if (privateKey.algorithm?.name === 'ECDSA') {
+    throw new ShopifyErrors.InvalidClientAssertionError(ECDSA_KEY_MESSAGE);
+  }
+
+  if (privateKey.type !== 'private') {
     throw new ShopifyErrors.InvalidClientAssertionError(SUPPORTED_KEY_MESSAGE);
   }
 
@@ -255,27 +263,18 @@ function algorithmFor(privateKey: CryptoKey): 'RS256' | 'ES256' {
           SUPPORTED_KEY_MESSAGE,
         );
       }
-      if (
-        typeof modulusLength !== 'number' ||
-        modulusLength < MIN_RSA_MODULUS_LENGTH
-      ) {
+      if (typeof modulusLength !== 'number') {
         throw new ShopifyErrors.InvalidClientAssertionError(
           SUPPORTED_KEY_MESSAGE,
+        );
+      }
+      if (modulusLength < MIN_RSA_MODULUS_LENGTH) {
+        throw new ShopifyErrors.InvalidClientAssertionError(
+          `createClientAssertion got an RSA key of ${modulusLength} bits. Use an RSA key of at least ${MIN_RSA_MODULUS_LENGTH} bits.`,
         );
       }
 
       return 'RS256';
-    }
-    case 'ECDSA': {
-      const {namedCurve} = algorithm as EcKeyAlgorithm;
-
-      if (namedCurve !== 'P-256') {
-        throw new ShopifyErrors.InvalidClientAssertionError(
-          SUPPORTED_KEY_MESSAGE,
-        );
-      }
-
-      return 'ES256';
     }
     default:
       throw new ShopifyErrors.InvalidClientAssertionError(

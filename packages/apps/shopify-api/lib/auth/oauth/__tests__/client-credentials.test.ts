@@ -476,7 +476,12 @@ describe('clientCredentials', () => {
 
     async function signingKeyPair(): Promise<CryptoKeyPair> {
       return (await crypto.subtle.generateKey(
-        {name: 'ECDSA', namedCurve: 'P-256'},
+        {
+          name: 'RSASSA-PKCS1-v1_5',
+          modulusLength: 3072,
+          publicExponent: new Uint8Array([1, 0, 1]),
+          hash: 'SHA-256',
+        },
         false,
         ['sign', 'verify'],
       )) as CryptoKeyPair;
@@ -507,7 +512,7 @@ describe('clientCredentials', () => {
       expect(body.client_id).toBe(shopify.config.apiKey);
 
       const {payload} = await jwtVerify(clientAssertion, publicKey, {
-        algorithms: ['ES256'],
+        algorithms: ['RS256'],
         audience: request.url,
         issuer: body.client_id,
         subject: body.client_id,
