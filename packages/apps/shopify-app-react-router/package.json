@@ -3,7 +3,7 @@
   "name": "@shopify/shopify-app-react-router",
   "version": "4.0.6",
   "engines": {
-    "node": ">=22.0.0"
+    "node": "^22.20.0 || >=24.5.0"
   },
   "repository": {
     "type": "git",
