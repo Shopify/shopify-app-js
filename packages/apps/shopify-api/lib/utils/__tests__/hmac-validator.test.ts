@@ -204,6 +204,29 @@ describe('validateHmac', () => {
       );
     });
 
+    test('sorts params by code unit, as Shopify does when signing', async () => {
+      const shopify = shopifyApi(
+        testConfig({apiSecretKey: 'my super secret key'}),
+      );
+
+      // Uppercase sorts before lowercase, and `a-b=` before `a=` ('-' < '='), unlike localeCompare.
+      const queryString = `Color=reda-b=2a=1logged_in_customer_id=1path_prefix=/apps/my_appshop=the shop URLtimestamp=${queryParams.timestamp}`;
+      const query = {
+        ...queryParams,
+        Color: 'red',
+        a: '1',
+        'a-b': '2',
+        signature: createHmacSignature(
+          queryString,
+          shopify.config.apiSecretKey,
+        ),
+      };
+
+      await expect(shopify.utils.validateHmac(query, options)).resolves.toBe(
+        true,
+      );
+    });
+
     test('accepts URLSearchParams and preserves repeated application params', async () => {
       const shopify = shopifyApi(
         testConfig({apiSecretKey: 'my super secret key'}),
