@@ -31,7 +31,10 @@ export async function validateSessionToken(
 
     return payload;
   } catch (error) {
-    logger.debug(`Failed to validate session token: ${error.message}`, {
+    const message =
+      typeof error?.message === 'string' ? error.message : String(error);
+    const reason = token ? message.replaceAll(token, '[redacted]') : message;
+    logger.debug(`Failed to validate session token: ${reason}`, {
       shop,
     });
 

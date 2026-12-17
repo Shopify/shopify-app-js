@@ -148,6 +148,27 @@ describe('authorize.admin auth callback path', () => {
         expect(response.status).toBe(400);
       });
 
+      test.each(['shop', 'host'])(
+        'throws a 400 if the callback repeats the %s param',
+        async (param) => {
+          // GIVEN
+          const config = testConfig({
+            future: {unstable_newEmbeddedAuthStrategy: !isEmbeddedApp},
+            isEmbeddedApp,
+          });
+          const shopify = shopifyApp(config);
+
+          // WHEN
+          const response = await getThrownResponse(
+            shopify.authenticate.admin,
+            await getValidCallbackRequest(config, `${param}=another-value&`),
+          );
+
+          // THEN
+          expect(response.status).toBe(400);
+        },
+      );
+
       test('throws a 500 if any other errors are thrown', async () => {
         // GIVEN
         const config = testConfig({
@@ -415,7 +436,10 @@ async function getExpectedCookieSignature(apiSecretKey: string, value: string) {
   return cookies.outgoingCookieJar['cookie.sig'].value;
 }
 
-async function getValidCallbackRequest(config: ReturnType<typeof testConfig>) {
+async function getValidCallbackRequest(
+  config: ReturnType<typeof testConfig>,
+  unsignedParams = '',
+) {
   const cookieName = 'shopify_app_state';
   const state = 'nonce';
   const code = 'code_from_shopify';
@@ -428,7 +452,7 @@ async function getValidCallbackRequest(config: ReturnType<typeof testConfig>) {
   );
 
   const request = new Request(
-    `${getCallbackUrl(config)}?${queryParams}&hmac=${hmac}`,
+    `${getCallbackUrl(config)}?${unsignedParams}${queryParams}&hmac=${hmac}`,
   );
 
   await signRequestCookie({

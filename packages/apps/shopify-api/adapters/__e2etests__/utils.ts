@@ -1,4 +1,8 @@
-import {Headers, canonicalizeHeaders} from '../../runtime/http';
+import {
+  AbstractFetchFunc,
+  Headers,
+  canonicalizeHeaders,
+} from '../../runtime/http';
 import {ConfigInterface} from '../../lib/base-types';
 import {ApiVersion, LogSeverity} from '../../lib/types';
 import {AuthScopes} from '../../lib/auth/scopes';
@@ -22,6 +26,12 @@ export function matchHeaders(received: Headers, expected: Headers): boolean {
     }
   }
   return expectedHeadersCorrect;
+}
+
+// The REST client always calls the shop over HTTPS, but the dummy Shopify server only speaks HTTP
+export function fetchOverHttp(fetchFunc: AbstractFetchFunc): AbstractFetchFunc {
+  return (url, init) =>
+    fetchFunc(String(url).replace(/^https:/, 'http:'), init);
 }
 
 export const config: ConfigInterface = {

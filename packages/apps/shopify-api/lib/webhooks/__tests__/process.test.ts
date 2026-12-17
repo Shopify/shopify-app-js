@@ -200,6 +200,28 @@ describe('shopify.webhooks.process', () => {
     expect(blockingWebhookHandlerCalled).toBeFalsy();
   });
 
+  it.each([' {"a":1}', 'not-json'])(
+    'returns Unauthorized without calling the handler when the body is %p, which is not a JSON object',
+    async (body) => {
+      const shopify = shopifyApi(
+        testConfig({apiSecretKey: 'kitties are cute', isEmbeddedApp: true}),
+      );
+      const app = getTestApp(shopify);
+
+      const handler = {...HTTP_HANDLER, callback: blockingWebhookHandler};
+      shopify.webhooks.addHandlers({PRODUCTS_CREATE: handler});
+
+      const response = await request(app)
+        .post('/webhooks')
+        .set(headers({hmac: hmac(shopify.config.apiSecretKey, body)}))
+        .send(body)
+        .expect(StatusCode.Unauthorized);
+
+      expect(response.body.data.errorThrown).toBeTruthy();
+      expect(blockingWebhookHandlerCalled).toBeFalsy();
+    },
+  );
+
   it('fails if the given body is empty', async () => {
     const shopify = shopifyApi(
       testConfig({apiSecretKey: 'kitties are cute', isEmbeddedApp: true}),
