@@ -209,10 +209,7 @@ async function getSessionTokenContext(
 
   logger.debug('Attempting to authenticate session token', {
     shop: getShopFromRequest(request),
-    sessionToken: JSON.stringify({
-      header: headerSessionToken,
-      search: searchParamSessionToken,
-    }),
+    sessionTokenSource: headerSessionToken ? 'header' : 'search param',
   });
 
   if (config.isEmbeddedApp) {

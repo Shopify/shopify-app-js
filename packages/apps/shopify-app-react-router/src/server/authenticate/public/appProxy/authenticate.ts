@@ -34,7 +34,6 @@ export function authenticateAppProxyFactory(
     if (!session) {
       logger.debug('Could not find offline session, returning empty context', {
         shop,
-        ...Object.fromEntries(url.searchParams.entries()),
       });
 
       const context: AppProxyContext = {

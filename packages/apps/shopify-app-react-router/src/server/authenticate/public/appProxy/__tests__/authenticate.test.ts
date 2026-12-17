@@ -1,5 +1,5 @@
 import {HashFormat, createSHA256HMAC} from '@shopify/shopify-api/runtime';
-import {Session} from '@shopify/shopify-api';
+import {LogSeverity, Session} from '@shopify/shopify-api';
 import {SessionStorage} from '@shopify/shopify-app-session-storage';
 
 import {shopifyApp} from '../../../..';
@@ -351,6 +351,33 @@ describe('authenticating app proxy requests', () => {
   });
 
   describe('Valid requests with no session', () => {
+    it('does not log the query parameters', async () => {
+      // GIVEN
+      const logFn = jest.fn();
+      const shopify = shopifyApp(
+        testConfig({logger: {log: logFn, level: LogSeverity.Debug}}),
+      );
+      const url = new URL(APP_URL);
+      url.searchParams.set('shop', TEST_SHOP);
+      url.searchParams.set('logged_in_customer_id', '9876543210');
+      url.searchParams.set('timestamp', secondsInPast(1));
+      const signature = await createAppProxyHmac(url);
+      url.searchParams.set('signature', signature);
+
+      // WHEN
+      await shopify.authenticate.public.appProxy(new Request(url.toString()));
+
+      // THEN
+      expect(logFn).toHaveBeenCalledWith(
+        LogSeverity.Debug,
+        expect.stringContaining('Could not find offline session'),
+      );
+      for (const [, message] of logFn.mock.calls) {
+        expect(message).not.toContain('9876543210');
+        expect(message).not.toContain(signature);
+      }
+    });
+
     it('Returns AppProxy Context ', async () => {
       // GIVEN
       const config = testConfig();
