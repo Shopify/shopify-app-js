@@ -1,5 +1,7 @@
 # @shopify/shopify-app-session-storage-kv
 
+## 8.0.7
+
 ## 8.0.6
 
 ## 8.0.5
