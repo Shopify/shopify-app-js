@@ -171,4 +171,24 @@ describe('authorize.admin exit iframe path', () => {
     expect(response.status).toBe(200);
     expect(responseText).toContain('test-shop.myshopify.com/admin/charges');
   });
+
+  test.each(['', '&shop=attacker.example', '&shop=*'])(
+    'only allows the Shopify admin to frame the exit iframe page when the query ends with "%s"',
+    async (query) => {
+      // GIVEN
+      const shopify = shopifyApp(testConfig());
+
+      // WHEN
+      const response = await getThrownResponse(
+        shopify.authenticate.admin,
+        new Request(`${APP_URL}/auth/exit-iframe?exitIframe=/my-path${query}`),
+      );
+
+      // THEN
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Security-Policy')).toEqual(
+        'frame-ancestors https://admin.shopify.com https://*.spin.dev https://admin.myshopify.io https://admin.shop.dev;',
+      );
+    },
+  );
 });

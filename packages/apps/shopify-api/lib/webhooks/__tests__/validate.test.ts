@@ -124,6 +124,25 @@ describe('shopify.webhooks.validate', () => {
     });
   });
 
+  it.each([' {"a":1}', 'not-json', '[{}]', '"text"', '{bad'])(
+    'returns false when the body is %p, which is not a JSON object',
+    async (body) => {
+      const shopify = shopifyApi(testConfig());
+      const app = getTestApp(shopify);
+
+      const response = await request(app)
+        .post('/webhooks')
+        .set(headers({hmac: hmac(shopify.config.apiSecretKey, body)}))
+        .send(body)
+        .expect(200);
+
+      expect(response.body.data).toEqual({
+        valid: false,
+        reason: WebhookValidationErrorReason.InvalidHmac,
+      });
+    },
+  );
+
   it('returns false on invalid HMAC', async () => {
     const shopify = shopifyApi(testConfig());
     const app = getTestApp(shopify);

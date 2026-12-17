@@ -9,6 +9,10 @@ import {PageInfo} from '../../../types';
 import {ApiVersion} from '../../../../types';
 import {shopifyApi} from '../../../../index';
 
+import {mockTestRequests} from '../../../../../adapters/mock/mock_test_requests';
+import {Fulfillment} from '../../../../../rest/admin/2026-07/fulfillment';
+import {Product} from '../../../../../rest/admin/2026-07/product';
+
 import {restResources} from './test-resources';
 
 describe('Base REST resource', () => {
@@ -52,6 +56,36 @@ describe('Base REST resource', () => {
       shopify.rest.FakeResource.find({id: id as number, session}),
     ).rejects.toThrow(RestResourceError);
   });
+
+  it.each([null, undefined, ''])(
+    'throws an error and makes no request when a generated resource is found with id %p',
+    async (id) => {
+      const shopify = shopifyApi(testConfig({restResources: {Product}}));
+
+      await expect(
+        shopify.rest.Product.find({session, id: id as any}),
+      ).rejects.toThrow(RestResourceError);
+
+      expect(mockTestRequests.requestList).toHaveLength(0);
+    },
+  );
+
+  it.each([null, undefined, ''])(
+    'throws an error and makes no request when a parent id is given and id is %p',
+    async (id) => {
+      const shopify = shopifyApi(testConfig({restResources: {Fulfillment}}));
+
+      await expect(
+        shopify.rest.Fulfillment.find({
+          session,
+          id: id as any,
+          order_id: 450789469,
+        }),
+      ).rejects.toThrow(RestResourceError);
+
+      expect(mockTestRequests.requestList).toHaveLength(0);
+    },
+  );
 
   it('finds resource with param', async () => {
     const shopify = shopifyApi(testConfig({restResources}));
@@ -333,6 +367,39 @@ describe('Base REST resource', () => {
     expect(got.attribute).toEqual('attribute');
     expect(got['unknown?']).toEqual('some-value');
     expect(got.serialize()['unknown?']).toEqual('some-value');
+  });
+
+  it.each([
+    ['__proto__', '[]'],
+    ['__proto__', '{"attribute": "injected"}'],
+    ['constructor', '[]'],
+    ['constructor', '{"attribute": "injected"}'],
+  ])('ignores a %s key with value %s in fromData', (key, value) => {
+    const shopify = shopifyApi(testConfig({restResources}));
+
+    // Unlike an object literal, JSON.parse makes these keys own properties
+    const fromData = JSON.parse(
+      `{"id": 1, "attribute": "attribute", "${key}": ${value}}`,
+    );
+
+    const resource = new shopify.rest.FakeResource({session, fromData});
+
+    expect(resource).toBeInstanceOf(shopify.rest.FakeResource);
+    expect(resource.constructor).toBe(shopify.rest.FakeResource);
+    expect(resource.serialize()).toEqual({id: 1, attribute: 'attribute'});
+  });
+
+  it('ignores a constructor key in a response', async () => {
+    const shopify = shopifyApi(testConfig({restResources}));
+
+    queueMockResponse(
+      '{"fake_resource": {"id": 1, "attribute": "attribute", "constructor": []}}',
+    );
+
+    const got = (await shopify.rest.FakeResource.find({id: 1, session}))!;
+
+    expect(got.constructor).toBe(shopify.rest.FakeResource);
+    expect(got.serialize()).toEqual({id: '1', attribute: 'attribute'});
   });
 
   it('saves with unknown attribute', async () => {
@@ -657,6 +724,64 @@ describe('Base REST resource', () => {
 
     expect(async () => resource.delete()).rejects.toThrow();
   });
+
+  it('keeps an id with path separators inside its own path segment', async () => {
+    const shopify = shopifyApi(testConfig({restResources}));
+
+    queueMockResponse(JSON.stringify({fake_resource: {id: 1}}));
+
+    await shopify.rest.FakeResource.find({
+      id: '1/../../orders/5' as any,
+      session,
+    });
+
+    expect({
+      method: 'GET',
+      domain,
+      path: `${prefix}/fake_resources/1%2F..%2F..%2Forders%2F5.json`,
+      headers,
+    }).toMatchMadeHttpRequest();
+  });
+
+  it.each([
+    ['2.json?', '2.json%3F'],
+    ['2#', '2%23'],
+  ])(
+    'keeps the full path when a parent id is %s',
+    async (otherResourceId, encodedId) => {
+      const shopify = shopifyApi(testConfig({restResources}));
+
+      queueMockResponse(JSON.stringify({}));
+
+      const resource = new shopify.rest.FakeResource({session});
+      resource.id = 1;
+      resource.other_resource_id = otherResourceId as any;
+
+      await resource.delete();
+
+      expect({
+        method: 'DELETE',
+        domain,
+        path: `${prefix}/other_resources/${encodedId}/fake_resources/1.json`,
+        headers,
+      }).toMatchMadeHttpRequest();
+    },
+  );
+
+  it.each(['.', '..'])(
+    'throws an error and makes no request when a parent id is %s',
+    async (otherResourceId) => {
+      const shopify = shopifyApi(testConfig({restResources}));
+
+      const resource = new shopify.rest.FakeResource({session});
+      resource.id = 1;
+      resource.other_resource_id = otherResourceId as any;
+
+      await expect(resource.delete()).rejects.toThrow(RestResourceError);
+
+      expect(mockTestRequests.requestList).toHaveLength(0);
+    },
+  );
 });
 
 describe('REST resources with a different API version', () => {

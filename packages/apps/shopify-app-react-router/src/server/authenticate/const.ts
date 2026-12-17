@@ -17,3 +17,5 @@ export const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Authorization',
   'Access-Control-Expose-Headers': REAUTH_URL_HEADER,
 };
+
+export const APP_BRIDGE_RESPONSE_STATUS_TEXT = 'Shopify-App-Bridge';

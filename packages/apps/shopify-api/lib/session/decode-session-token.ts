@@ -27,7 +27,7 @@ export function decodeSessionToken(config: ConfigInterface) {
       ).payload as unknown as JwtPayload;
     } catch (error) {
       throw new ShopifyErrors.InvalidJwtError(
-        `Failed to parse session token '${token}': ${error.message}`,
+        `Failed to parse session token: ${error.message}`,
       );
     }
 

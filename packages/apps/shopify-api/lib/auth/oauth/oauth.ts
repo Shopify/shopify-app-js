@@ -177,7 +177,15 @@ export function callback(config: ConfigInterface): OAuthCallback {
     }
 
     const authQuery: AuthQuery = Object.fromEntries(query.entries());
-    if (!(await validQuery({config, query: authQuery, stateFromCookie}))) {
+
+    // Shopify sends each parameter once.
+    const hasRepeatedParam =
+      Object.keys(authQuery).length !== Array.from(query.keys()).length;
+
+    if (
+      hasRepeatedParam ||
+      !(await validQuery({config, query: authQuery, stateFromCookie}))
+    ) {
       log.error('Invalid OAuth callback', {shop, stateFromCookie});
 
       throw new ShopifyErrors.InvalidOAuthError('Invalid OAuth callback.');
@@ -188,11 +196,11 @@ export function callback(config: ConfigInterface): OAuthCallback {
     const body = {
       client_id: config.apiKey,
       client_secret: config.apiSecretKey,
-      code: query.get('code'),
+      code: authQuery.code,
       expiring: expiring ? '1' : '0',
     };
 
-    const cleanShop = sanitizeShop(config)(query.get('shop')!, true)!;
+    const cleanShop = sanitizeShop(config)(authQuery.shop!, true)!;
 
     const postResponse = await fetchRequestFactory(config)(
       `https://${cleanShop}/admin/oauth/access_token`,
