@@ -56,8 +56,19 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Reuse packages built by earlier runs when their inputs haven't changed
+      - name: Restore build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ github.job }}-node${{ matrix.version }}-${{ github.sha }}
+          restore-keys: turbo-${{ github.job }}-node${{ matrix.version }}-
+
       - name: Build dependencies for API client packages
         run: pnpm build --filter='./packages/api-clients/*...'
+
+      - name: Prune old build cache entries
+        run: find .turbo/cache -type f -mtime +7 -delete
 
       - name: Run API client tests
         run: pnpm test:ci --filter='./packages/api-clients/*'
@@ -81,8 +92,19 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Reuse packages built by earlier runs when their inputs haven't changed
+      - name: Restore build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ github.job }}-node${{ matrix.version }}-${{ github.sha }}
+          restore-keys: turbo-${{ github.job }}-node${{ matrix.version }}-
+
       - name: Build dependencies for all app packages
         run: pnpm build --filter='./packages/apps/shopify-api...' --filter='./packages/apps/shopify-app-express...' --filter='./packages/apps/shopify-app-remix...' --filter='./packages/apps/shopify-app-react-router...'
+
+      - name: Prune old build cache entries
+        run: find .turbo/cache -type f -mtime +7 -delete
 
       - name: Run shopify-api tests
         run: pnpm test:ci --filter='./packages/apps/shopify-api'
@@ -116,12 +138,19 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
+      # Reuse packages built by earlier runs when their inputs haven't changed
+      - name: Restore build cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .turbo/cache
+          key: turbo-${{ github.job }}-node${{ matrix.version }}-${{ github.sha }}
+          restore-keys: turbo-${{ github.job }}-node${{ matrix.version }}-
+
       - name: Build dependencies for session storage packages
         run: pnpm build --filter='./packages/apps/session-storage/*...'
 
-      # Generate Prisma client for Prisma adapter tests
-      - name: Generate Prisma client
-        run: cd packages/apps/session-storage/shopify-app-session-storage-prisma && npx prisma generate
+      - name: Prune old build cache entries
+        run: find .turbo/cache -type f -mtime +7 -delete
 
       # Run all session storage adapter tests
       - name: Run session storage tests
