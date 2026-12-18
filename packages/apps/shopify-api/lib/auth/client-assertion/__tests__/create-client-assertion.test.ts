@@ -1,4 +1,4 @@
-import {jwtVerify} from 'jose';
+import {base64url, decodeJwt, jwtVerify} from 'jose';
 
 import {shopifyApi} from '../../..';
 // Imported from the package root on purpose: typed wrappers need these, so the root has to carry
@@ -15,13 +15,25 @@ import {
   resetDeprecatedKeyWarnings,
 } from '../create-client-assertion';
 
+import {
+  ML_DSA_IN_WEB_CRYPTO,
+  mlDsaKeyPair,
+  verifyMlDsa65Assertion,
+} from './ml-dsa-helpers';
+
 const SHOP = 'test-shop.myshopify.com';
 const AUDIENCE = `https://${SHOP}/admin/oauth/access_token`;
 const CLIENT_ID = 'test-client-id';
 const KID = 'production-2026-10';
 // Five distinct rejections share this message, so the class alone does not say which one fired.
 const SUPPORTED_KEY_MESSAGE =
-  'createClientAssertion requires a private signing CryptoKey: RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 2048 bits, or ECDSA P-256.';
+  'createClientAssertion requires a private signing CryptoKey: ML-DSA-65, RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 2048 bits, or ECDSA P-256.';
+// FIPS 204, Table 2.
+const ML_DSA_65_PUBLIC_KEY_BYTES = 1952;
+const ML_DSA_65_SIGNATURE_BYTES = 3309;
+
+const describeWithMlDsa = ML_DSA_IN_WEB_CRYPTO ? describe : describe.skip;
+const testWithoutMlDsa = ML_DSA_IN_WEB_CRYPTO ? test.skip : test;
 const SIGN_USAGE_MESSAGE =
   'createClientAssertion requires a CryptoKey that allows the "sign" usage.';
 
@@ -87,6 +99,207 @@ describe('createClientAssertion', () => {
       expect(payload.jti).not.toBe('');
     });
   });
+
+  describeWithMlDsa('with an ML-DSA-65 key', () => {
+    let mlDsaPair: CryptoKeyPair;
+
+    beforeAll(async () => {
+      mlDsaPair = await mlDsaKeyPair('ML-DSA-65', true);
+    });
+
+    test('creates an ML-DSA-65 assertion that verifies against the public key', async () => {
+      const {privateKey, publicKey} = mlDsaPair;
+
+      const assertion = await createClientAssertion(optionsFor(privateKey));
+
+      const {verified, signatureLength, protectedHeader, payload} =
+        await verifyMlDsa65Assertion(assertion, publicKey);
+
+      expect(verified).toBe(true);
+      expect(signatureLength).toBe(ML_DSA_65_SIGNATURE_BYTES);
+      expect(protectedHeader).toEqual({alg: 'ML-DSA-65', typ: 'JWT', kid: KID});
+      expect(payload.aud).toBe(AUDIENCE);
+      expect(payload.iss).toBe(CLIENT_ID);
+      expect(payload.sub).toBe(CLIENT_ID);
+      expect(typeof payload.jti).toBe('string');
+      expect(payload.jti).not.toBe('');
+    });
+
+    test('verifies against the public JWK in the form Shopify registers', async () => {
+      const {privateKey, publicKey} = mlDsaPair;
+
+      const assertion = await createClientAssertion(optionsFor(privateKey));
+
+      // Shopify stores an AKP JWK (RFC 9964) with the raw public key in `pub`, and checks that the
+      // assertion's `alg` is the key's `alg`.
+      const {kty, alg, pub} = await crypto.subtle.exportKey('jwk', publicKey);
+      expect(kty).toBe('AKP');
+      expect(alg).toBe('ML-DSA-65');
+      expect(base64url.decode(pub!)).toHaveLength(ML_DSA_65_PUBLIC_KEY_BYTES);
+
+      const registeredKey = await crypto.subtle.importKey(
+        'jwk',
+        {kty, alg, pub},
+        {name: 'ML-DSA-65'},
+        false,
+        ['verify'],
+      );
+      const {verified, protectedHeader} = await verifyMlDsa65Assertion(
+        assertion,
+        registeredKey,
+      );
+
+      expect(verified).toBe(true);
+      expect(protectedHeader.alg).toBe(alg);
+    });
+
+    test('signs with a key imported from PKCS#8', async () => {
+      const {privateKey, publicKey} = mlDsaPair;
+      const imported = await crypto.subtle.importKey(
+        'pkcs8',
+        await crypto.subtle.exportKey('pkcs8', privateKey),
+        {name: 'ML-DSA-65'},
+        false,
+        ['sign'],
+      );
+
+      const assertion = await createClientAssertion(optionsFor(imported));
+
+      expect(
+        (await verifyMlDsa65Assertion(assertion, publicKey)).verified,
+      ).toBe(true);
+    });
+
+    test('does not verify against another key, or after a change to the claims', async () => {
+      const {privateKey} = mlDsaPair;
+      const {publicKey: otherPublicKey} = await mlDsaKeyPair();
+
+      const assertion = await createClientAssertion(optionsFor(privateKey));
+      const [header, , signature] = assertion.split('.');
+      const changedPayload = base64url.encode(
+        JSON.stringify({...decodeJwt(assertion), sub: 'another-client-id'}),
+      );
+
+      expect(
+        (await verifyMlDsa65Assertion(assertion, otherPublicKey)).verified,
+      ).toBe(false);
+      expect(
+        (
+          await verifyMlDsa65Assertion(
+            `${header}.${changedPayload}.${signature}`,
+            mlDsaPair.publicKey,
+          )
+        ).verified,
+      ).toBe(false);
+    });
+
+    test('sets the same header and claims as the RS256 path', async () => {
+      const nowMs = Date.parse('2026-10-13T12:00:00.500Z');
+      const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(nowMs);
+
+      try {
+        const {privateKey, publicKey} = mlDsaPair;
+
+        const assertion = await createClientAssertion(optionsFor(privateKey));
+        const {protectedHeader, payload} = await verifyMlDsa65Assertion(
+          assertion,
+          publicKey,
+        );
+
+        expect(Object.keys(protectedHeader).sort()).toEqual([
+          'alg',
+          'kid',
+          'typ',
+        ]);
+        expect(Object.keys(payload).sort()).toEqual([
+          'aud',
+          'exp',
+          'iat',
+          'iss',
+          'jti',
+          'sub',
+        ]);
+        expect(payload.iat).toBe(Math.floor(nowMs / 1000));
+        expect(payload.exp! - payload.iat!).toBe(60);
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+
+    test('honours a custom lifetime and creates a new jti on every call', async () => {
+      const {privateKey, publicKey} = mlDsaPair;
+      const options = {...optionsFor(privateKey), lifetimeSeconds: 300};
+
+      const first = await verifyMlDsa65Assertion(
+        await createClientAssertion(options),
+        publicKey,
+      );
+      const second = await verifyMlDsa65Assertion(
+        await createClientAssertion(options),
+        publicKey,
+      );
+
+      expect(first.payload.exp! - first.payload.iat!).toBe(300);
+      expect(first.payload.jti).not.toBe(second.payload.jti);
+    });
+
+    test('signs through shopify.auth.createClientAssertion', async () => {
+      const shopify = shopifyApi(testConfig());
+      const {privateKey, publicKey} = mlDsaPair;
+
+      const assertion = await shopify.auth.createClientAssertion(
+        paramsFor(privateKey),
+      );
+
+      const {verified, protectedHeader, payload} = await verifyMlDsa65Assertion(
+        assertion,
+        publicKey,
+      );
+
+      expect(verified).toBe(true);
+      expect(protectedHeader).toEqual({alg: 'ML-DSA-65', typ: 'JWT', kid: KID});
+      expect(payload.iss).toBe(shopify.config.apiKey);
+      expect(payload.aud).toBe(AUDIENCE);
+    });
+
+    test('rejects an ML-DSA-65 public key', async () => {
+      const {publicKey} = mlDsaPair;
+
+      await expect(
+        createClientAssertion(optionsFor(publicKey)),
+      ).rejects.toThrow(ShopifyErrors.InvalidClientAssertionError);
+      await expect(
+        createClientAssertion(optionsFor(publicKey)),
+      ).rejects.toThrow(SUPPORTED_KEY_MESSAGE);
+    });
+
+    test.each(['ML-DSA-44', 'ML-DSA-87'] as const)(
+      'rejects an %s key, which Shopify does not accept',
+      async (name) => {
+        const {privateKey} = await mlDsaKeyPair(name);
+
+        await expect(
+          createClientAssertion(optionsFor(privateKey)),
+        ).rejects.toThrow(ShopifyErrors.InvalidClientAssertionError);
+        await expect(
+          createClientAssertion(optionsFor(privateKey)),
+        ).rejects.toThrow(
+          `createClientAssertion got an ${name} key. Use an ML-DSA-65 key, or an RSA key of at least 3072 bits.`,
+        );
+      },
+    );
+  });
+
+  testWithoutMlDsa(
+    'cannot create an ML-DSA-65 key on this runtime, so the app signs with RS256',
+    async () => {
+      // The docs say ML-DSA-65 needs Node.js 24.7 or later. Before that, Web Crypto refuses the
+      // algorithm, so no ML-DSA-65 CryptoKey can reach createClientAssertion.
+      await expect(mlDsaKeyPair()).rejects.toMatchObject({
+        name: 'NotSupportedError',
+      });
+    },
+  );
 
   describe('with an EC P-256 key', () => {
     test('creates an ES256 assertion that verifies against the public key', async () => {
@@ -466,6 +679,19 @@ describe('createClientAssertion', () => {
       },
     );
 
+    test('rejects an ML-DSA-65 key object that is not a CryptoKey', async () => {
+      const key = {
+        type: 'private',
+        algorithm: {name: 'ML-DSA-65'},
+        extractable: false,
+        usages: ['sign'],
+      };
+
+      await expect(
+        createClientAssertion(optionsFor(key as unknown as CryptoKey)),
+      ).rejects.toThrow('requires a WebCrypto CryptoKey');
+    });
+
     test.each([
       ['undefined', undefined],
       ['a plain object', {type: 'private'}],
@@ -736,6 +962,23 @@ describe('createClientAssertion', () => {
         expect(consoleWarnSpy).not.toHaveBeenCalled();
       });
 
+      (ML_DSA_IN_WEB_CRYPTO ? test : test.skip)(
+        'does not warn when signing with an ML-DSA-65 key',
+        async () => {
+          const {privateKey, publicKey} = await mlDsaKeyPair();
+
+          const assertion = await createClientAssertion(optionsFor(privateKey));
+
+          const {verified, protectedHeader} = await verifyMlDsa65Assertion(
+            assertion,
+            publicKey,
+          );
+          expect(verified).toBe(true);
+          expect(protectedHeader.alg).toBe('ML-DSA-65');
+          expect(consoleWarnSpy).not.toHaveBeenCalled();
+        },
+      );
+
       test('deduplicates repeated ES256 warnings, including concurrent calls', async () => {
         await Promise.all([
           createClientAssertion(optionsFor(ecP256Pair.privateKey)),
@@ -856,6 +1099,28 @@ describe('createClientAssertion', () => {
         expect(shopify.config.logger.log).not.toHaveBeenCalled();
         expect(consoleWarnSpy).not.toHaveBeenCalled();
       });
+
+      (ML_DSA_IN_WEB_CRYPTO ? test : test.skip)(
+        'does not log a warning for an ML-DSA-65 key',
+        async () => {
+          const shopify = shopifyApi(testConfig());
+          shopify.config.logger.log.mockClear();
+          const {privateKey, publicKey} = await mlDsaKeyPair();
+
+          const assertion = await shopify.auth.createClientAssertion(
+            paramsFor(privateKey),
+          );
+
+          const {verified, protectedHeader} = await verifyMlDsa65Assertion(
+            assertion,
+            publicKey,
+          );
+          expect(verified).toBe(true);
+          expect(protectedHeader.alg).toBe('ML-DSA-65');
+          expect(shopify.config.logger.log).not.toHaveBeenCalled();
+          expect(consoleWarnSpy).not.toHaveBeenCalled();
+        },
+      );
 
       test('deduplicates repeated warnings across configured and standalone calls', async () => {
         const shopify = shopifyApi(testConfig());
