@@ -1,5 +1,7 @@
 # @shopify/shopify-app-session-storage-dynamodb
 
+## 8.0.8
+
 ## 8.0.7
 
 ## 8.0.6
