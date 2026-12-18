@@ -32,6 +32,7 @@ const {session} = await shopify.auth.clientCredentials({
 ```
 
 You can create the assertion with [shopify.auth.createClientAssertion](./createClientAssertion.md), or sign it yourself, for example in a KMS.
+For new keys, use an `ML-DSA-65` key or an RSA key of at least 3072 bits (`RS256`). Existing registered `ES256` (ECDSA P-256) and 2048-to-3071-bit RSA keys continue to work, and `createClientAssertion` emits a one-time deprecation warning per process when signing with them.
 To set up the key and see the claims Shopify expects, read [Get application-only access tokens](https://shopify.dev/docs/apps/build/authentication-authorization/application-only-access-tokens).
 
 ## Redirects

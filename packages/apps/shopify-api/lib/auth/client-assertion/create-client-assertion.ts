@@ -2,6 +2,8 @@ import {SignJWT} from 'jose';
 
 import {ConfigInterface} from '../../base-types';
 import * as ShopifyErrors from '../../error';
+import {logger as createLogger} from '../../logger';
+import {LogSeverity} from '../../types';
 import {
   canonicalShopDomain,
   isAsciiShopDomain,
@@ -26,6 +28,9 @@ export interface CreateClientAssertionOptions {
   /**
    * The app's private signing key: RSASSA-PKCS1-v1_5 with SHA-256, or ECDSA P-256.
    *
+   * Signing with ECDSA P-256 (ES256) or RSA keys shorter than 3072 bits is deprecated and emits a
+   * one-time warning per process. Rotate to an ML-DSA-65 key or an RSA key of at least 3072 bits.
+   *
    * The key is used for this call only. It is never stored, logged, or sent anywhere.
    */
   privateKey: CryptoKey;
@@ -40,8 +45,25 @@ export interface CreateClientAssertionOptions {
 const DEFAULT_LIFETIME_SECONDS = 60;
 const MAX_LIFETIME_SECONDS = 300;
 const MIN_RSA_MODULUS_LENGTH = 2048;
+const RECOMMENDED_MIN_RSA_MODULUS_LENGTH = 3072;
 const TOKEN_ENDPOINT_PATH = '/admin/oauth/access_token';
 const CANONICAL_SHOP_DOMAIN = /^[a-z0-9][a-z0-9-_]*\.myshopify\.com$/;
+
+type DeprecatedKeyKind = 'ES256' | 'RSA_UNDER_3072';
+
+const DEPRECATED_KEY_WARNINGS: Record<DeprecatedKeyKind, string> = {
+  ES256:
+    'Signing client assertions with ES256 (ECDSA P-256) keys is deprecated. Shopify no longer accepts new ES256 keys, though existing registered keys continue to work. Rotate to an ML-DSA-65 key or an RSA key of at least 3072 bits.',
+  RSA_UNDER_3072:
+    'Signing client assertions with RSA keys shorter than 3072 bits is deprecated. Shopify no longer accepts new RSA keys under 3072 bits, though existing registered keys continue to work. Rotate to an ML-DSA-65 key or an RSA key of at least 3072 bits.',
+};
+
+const warnedDeprecatedKeyKinds = new Set<DeprecatedKeyKind>();
+
+/** @internal */
+export function resetDeprecatedKeyWarnings(): void {
+  warnedDeprecatedKeyKinds.clear();
+}
 
 const SUPPORTED_KEY_MESSAGE =
   'createClientAssertion requires a private signing CryptoKey: RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 2048 bits, or ECDSA P-256.';
@@ -112,6 +134,7 @@ export function clientAssertion(
       kid,
       privateKey,
       lifetimeSeconds,
+      config,
     });
 }
 
@@ -120,25 +143,28 @@ interface SignClientAssertionOptions extends Omit<
   'shop'
 > {
   audience: string;
+  config?: ConfigInterface;
 }
 
 // Shared by the plain function and by `shopify.auth.createClientAssertion`, which differ only in
-// how they arrive at the audience and the client ID.
+// how they arrive at the audience, the client ID, and the logger configuration.
 async function signClientAssertion({
   audience,
   clientId,
   kid,
   privateKey,
   lifetimeSeconds = DEFAULT_LIFETIME_SECONDS,
+  config,
 }: SignClientAssertionOptions): Promise<string> {
   const clientIdentifier = requireNonEmptyString(clientId, 'clientId');
   const keyId = requireNonEmptyString(kid, 'kid');
   const lifetime = validateLifetime(lifetimeSeconds);
   const alg = algorithmFor(privateKey);
+  const deprecatedKeyKind = deprecatedKeyKindFor(privateKey, alg);
 
   const issuedAt = Math.floor(Date.now() / 1000);
 
-  return new SignJWT()
+  const assertion = await new SignJWT()
     .setProtectedHeader({alg, typ: 'JWT', kid: keyId})
     .setIssuer(clientIdentifier)
     .setSubject(clientIdentifier)
@@ -147,6 +173,62 @@ async function signClientAssertion({
     .setIssuedAt(issuedAt)
     .setExpirationTime(issuedAt + lifetime)
     .sign(privateKey);
+
+  if (deprecatedKeyKind) {
+    await warnDeprecatedKeyOnce(deprecatedKeyKind, config);
+  }
+
+  return assertion;
+}
+
+function deprecatedKeyKindFor(
+  privateKey: CryptoKey,
+  alg: string,
+): DeprecatedKeyKind | undefined {
+  if (alg === 'ES256') {
+    return 'ES256';
+  }
+
+  if (alg === 'RS256') {
+    const {modulusLength} = privateKey.algorithm as RsaHashedKeyAlgorithm;
+    if (modulusLength < RECOMMENDED_MIN_RSA_MODULUS_LENGTH) {
+      return 'RSA_UNDER_3072';
+    }
+  }
+
+  return undefined;
+}
+
+// `logger.deprecated` throws once the package reaches the target version, and no removal version
+// has been set. Emit a non-breaking warning once per deprecated key kind per process instead,
+// through the configured logger when available and `console.warn` when called standalone.
+async function warnDeprecatedKeyOnce(
+  kind: DeprecatedKeyKind,
+  config?: ConfigInterface,
+): Promise<void> {
+  if (config && LogSeverity.Warning > config.logger.level) {
+    return;
+  }
+
+  if (warnedDeprecatedKeyKinds.has(kind)) {
+    return;
+  }
+  warnedDeprecatedKeyKinds.add(kind);
+
+  const message = DEPRECATED_KEY_WARNINGS[kind];
+
+  try {
+    if (config) {
+      await createLogger(config).warning(message);
+    } else if (
+      typeof console !== 'undefined' &&
+      typeof console.warn === 'function'
+    ) {
+      console.warn(`[shopify-api/WARNING] ${message}`);
+    }
+  } catch {
+    // Logging must never prevent signing from returning the assertion.
+  }
 }
 
 // The configured method accepts every domain the rest of the library accepts, so apps on development

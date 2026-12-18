@@ -9,7 +9,11 @@ import type {
 } from '../../..';
 import {testConfig} from '../../../__tests__/test-config';
 import * as ShopifyErrors from '../../../error';
-import {createClientAssertion} from '../create-client-assertion';
+import {LogSeverity} from '../../../types';
+import {
+  createClientAssertion,
+  resetDeprecatedKeyWarnings,
+} from '../create-client-assertion';
 
 const SHOP = 'test-shop.myshopify.com';
 const AUDIENCE = `https://${SHOP}/admin/oauth/access_token`;
@@ -51,6 +55,17 @@ function paramsFor(privateKey: CryptoKey): ClientAssertionParams {
 }
 
 describe('createClientAssertion', () => {
+  let consoleWarnSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    resetDeprecatedKeyWarnings();
+    consoleWarnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleWarnSpy.mockRestore();
+  });
+
   describe('with an RSA key', () => {
     test('creates an RS256 assertion that verifies against the public key', async () => {
       const {privateKey, publicKey} = await rsaKeyPair();
@@ -652,6 +667,251 @@ describe('createClientAssertion', () => {
         Object.getOwnPropertyNames(error),
       );
       expect(serialized).not.toContain('KEY-MATERIAL-MARKER');
+    });
+  });
+
+  describe('deprecation warnings', () => {
+    let rsa3072Pair: CryptoKeyPair;
+    let rsa2048Pair: CryptoKeyPair;
+    let ecP256Pair: CryptoKeyPair;
+
+    beforeAll(async () => {
+      [rsa3072Pair, rsa2048Pair, ecP256Pair] = await Promise.all([
+        rsaKeyPair(3072),
+        rsaKeyPair(2048),
+        ecKeyPair('P-256'),
+      ]);
+    });
+
+    describe('standalone createClientAssertion', () => {
+      test('warns when signing with an ES256 key and still returns a valid JWT', async () => {
+        const assertion = await createClientAssertion(
+          optionsFor(ecP256Pair.privateKey),
+        );
+
+        const {protectedHeader} = await jwtVerify(
+          assertion,
+          ecP256Pair.publicKey,
+          {algorithms: ['ES256'], audience: AUDIENCE},
+        );
+        expect(protectedHeader.alg).toBe('ES256');
+        expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+        expect(consoleWarnSpy).toHaveBeenCalledWith(
+          expect.stringMatching(
+            /\[shopify-api\/WARNING\].*ES256.*deprecated.*ML-DSA-65.*3072/u,
+          ),
+        );
+      });
+
+      test('warns when signing with a 2048-bit RSA key and still returns a valid JWT', async () => {
+        const assertion = await createClientAssertion(
+          optionsFor(rsa2048Pair.privateKey),
+        );
+
+        const {protectedHeader} = await jwtVerify(
+          assertion,
+          rsa2048Pair.publicKey,
+          {algorithms: ['RS256'], audience: AUDIENCE},
+        );
+        expect(protectedHeader.alg).toBe('RS256');
+        expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+        expect(consoleWarnSpy).toHaveBeenCalledWith(
+          expect.stringMatching(
+            /\[shopify-api\/WARNING\].*RSA.*3072.*deprecated.*ML-DSA-65.*3072/u,
+          ),
+        );
+      });
+
+      test('does not warn when signing with a 3072-bit RSA key', async () => {
+        const assertion = await createClientAssertion(
+          optionsFor(rsa3072Pair.privateKey),
+        );
+
+        const {protectedHeader} = await jwtVerify(
+          assertion,
+          rsa3072Pair.publicKey,
+          {algorithms: ['RS256'], audience: AUDIENCE},
+        );
+        expect(protectedHeader.alg).toBe('RS256');
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+      });
+
+      test('deduplicates repeated ES256 warnings, including concurrent calls', async () => {
+        await Promise.all([
+          createClientAssertion(optionsFor(ecP256Pair.privateKey)),
+          createClientAssertion(optionsFor(ecP256Pair.privateKey)),
+        ]);
+        await createClientAssertion(optionsFor(ecP256Pair.privateKey));
+
+        expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+      });
+
+      test('deduplicates repeated warnings for RSA keys shorter than 3072 bits', async () => {
+        const rsa2560Pair = await rsaKeyPair(2560);
+
+        await createClientAssertion(optionsFor(rsa2048Pair.privateKey));
+        await createClientAssertion(optionsFor(rsa2048Pair.privateKey));
+        await createClientAssertion(optionsFor(rsa2560Pair.privateKey));
+
+        expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+      });
+
+      test('warns once for each distinct deprecated key kind', async () => {
+        await createClientAssertion(optionsFor(ecP256Pair.privateKey));
+        await createClientAssertion(optionsFor(rsa2048Pair.privateKey));
+        await createClientAssertion(optionsFor(ecP256Pair.privateKey));
+        await createClientAssertion(optionsFor(rsa2048Pair.privateKey));
+
+        expect(consoleWarnSpy).toHaveBeenCalledTimes(2);
+        expect(consoleWarnSpy.mock.calls[0][0]).toContain('ES256');
+        expect(consoleWarnSpy.mock.calls[1][0]).toContain(
+          'RSA keys shorter than 3072 bits',
+        );
+      });
+
+      test('does not warn when input validation or key validation fails', async () => {
+        const rsa1024Pair = await rsaKeyPair(1024);
+
+        await expect(
+          createClientAssertion({
+            ...optionsFor(ecP256Pair.privateKey),
+            shop: 'not-a-shop',
+          }),
+        ).rejects.toThrow(ShopifyErrors.InvalidShopError);
+        await expect(
+          createClientAssertion(optionsFor(rsa1024Pair.privateKey)),
+        ).rejects.toThrow(ShopifyErrors.InvalidClientAssertionError);
+
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+
+        // Failed calls must not consume the one-time warning slot.
+        await createClientAssertion(optionsFor(ecP256Pair.privateKey));
+        expect(consoleWarnSpy).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('shopify.auth.createClientAssertion', () => {
+      test('logs an ES256 warning through the configured logger and returns a valid JWT', async () => {
+        const shopify = shopifyApi(testConfig());
+        shopify.config.logger.log.mockClear();
+
+        const assertion = await shopify.auth.createClientAssertion(
+          paramsFor(ecP256Pair.privateKey),
+        );
+
+        const {protectedHeader} = await jwtVerify(
+          assertion,
+          ecP256Pair.publicKey,
+          {algorithms: ['ES256'], audience: AUDIENCE},
+        );
+        expect(protectedHeader.alg).toBe('ES256');
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+        expect(shopify.config.logger.log).toHaveBeenCalledTimes(1);
+        expect(shopify.config.logger.log).toHaveBeenCalledWith(
+          LogSeverity.Warning,
+          expect.stringMatching(
+            /\[shopify-api\/WARNING\].*ES256.*deprecated.*ML-DSA-65.*3072/u,
+          ),
+        );
+      });
+
+      test('logs an RSA < 3072 warning through the configured logger and returns a valid JWT', async () => {
+        const shopify = shopifyApi(testConfig());
+        shopify.config.logger.log.mockClear();
+
+        const assertion = await shopify.auth.createClientAssertion(
+          paramsFor(rsa2048Pair.privateKey),
+        );
+
+        const {protectedHeader} = await jwtVerify(
+          assertion,
+          rsa2048Pair.publicKey,
+          {algorithms: ['RS256'], audience: AUDIENCE},
+        );
+        expect(protectedHeader.alg).toBe('RS256');
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+        expect(shopify.config.logger.log).toHaveBeenCalledTimes(1);
+        expect(shopify.config.logger.log).toHaveBeenCalledWith(
+          LogSeverity.Warning,
+          expect.stringMatching(
+            /\[shopify-api\/WARNING\].*RSA.*3072.*deprecated.*ML-DSA-65.*3072/u,
+          ),
+        );
+      });
+
+      test('does not log a warning for a 3072-bit RSA key', async () => {
+        const shopify = shopifyApi(testConfig());
+        shopify.config.logger.log.mockClear();
+
+        const assertion = await shopify.auth.createClientAssertion(
+          paramsFor(rsa3072Pair.privateKey),
+        );
+
+        const {protectedHeader} = await jwtVerify(
+          assertion,
+          rsa3072Pair.publicKey,
+          {algorithms: ['RS256'], audience: AUDIENCE},
+        );
+        expect(protectedHeader.alg).toBe('RS256');
+        expect(shopify.config.logger.log).not.toHaveBeenCalled();
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+      });
+
+      test('deduplicates repeated warnings across configured and standalone calls', async () => {
+        const shopify = shopifyApi(testConfig());
+        shopify.config.logger.log.mockClear();
+
+        await shopify.auth.createClientAssertion(
+          paramsFor(ecP256Pair.privateKey),
+        );
+        await shopify.auth.createClientAssertion(
+          paramsFor(ecP256Pair.privateKey),
+        );
+        await createClientAssertion(optionsFor(ecP256Pair.privateKey));
+
+        expect(shopify.config.logger.log).toHaveBeenCalledTimes(1);
+        expect(consoleWarnSpy).not.toHaveBeenCalled();
+      });
+
+      test('respects logger.level when warnings are suppressed without suppressing other instances', async () => {
+        const silentShopify = shopifyApi(
+          testConfig({logger: {level: LogSeverity.Error}}),
+        );
+        silentShopify.config.logger.log.mockClear();
+
+        await silentShopify.auth.createClientAssertion(
+          paramsFor(ecP256Pair.privateKey),
+        );
+        expect(silentShopify.config.logger.log).not.toHaveBeenCalled();
+
+        const warningShopify = shopifyApi(
+          testConfig({logger: {level: LogSeverity.Warning}}),
+        );
+        warningShopify.config.logger.log.mockClear();
+
+        await warningShopify.auth.createClientAssertion(
+          paramsFor(ecP256Pair.privateKey),
+        );
+        expect(warningShopify.config.logger.log).toHaveBeenCalledTimes(1);
+      });
+
+      test('still returns a valid JWT if the custom logger throws', async () => {
+        const shopify = shopifyApi(testConfig());
+        shopify.config.logger.log.mockImplementation(() => {
+          throw new Error('logger sink unavailable');
+        });
+
+        const assertion = await shopify.auth.createClientAssertion(
+          paramsFor(ecP256Pair.privateKey),
+        );
+
+        const {protectedHeader} = await jwtVerify(
+          assertion,
+          ecP256Pair.publicKey,
+          {algorithms: ['ES256'], audience: AUDIENCE},
+        );
+        expect(protectedHeader.alg).toBe('ES256');
+      });
     });
   });
 });

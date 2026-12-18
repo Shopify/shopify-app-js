@@ -77,10 +77,13 @@ The identifier you registered for this key, used as the `kid` header. This funct
 
 The private signing key. Two kinds of key are accepted, and the algorithm is chosen from the key rather than from an option:
 
-| Key                                                      | Algorithm |
-| -------------------------------------------------------- | --------- |
-| RSASSA-PKCS1-v1_5, SHA-256, modulus of 2048 bits or more | `RS256`   |
-| ECDSA, P-256                                             | `ES256`   |
+| Key                                                      | Algorithm | Status                                      |
+| -------------------------------------------------------- | --------- | ------------------------------------------- |
+| RSASSA-PKCS1-v1_5, SHA-256, modulus of 3072 bits or more | `RS256`   | Recommended for RSA                         |
+| RSASSA-PKCS1-v1_5, SHA-256, modulus of 2048 to 3071 bits | `RS256`   | Deprecated (logs a one-time warning)        |
+| ECDSA, P-256                                             | `ES256`   | Deprecated (logs a one-time warning)        |
+
+Shopify no longer accepts new `ES256` keys or RSA keys shorter than 3072 bits, though existing registered keys continue to work. Signing with an `ES256` key or a 2048-to-3071-bit RSA key still returns a valid JWT and emits a deprecation warning once per deprecated key kind per process (through the configured logger at `Warning` severity for `shopify.auth.createClientAssertion`, or `console.warn` for the standalone `createClientAssertion` export), recommending rotation to an `ML-DSA-65` key or an RSA key of at least 3072 bits.
 
 Anything else is rejected, including public keys, keys without the `sign` usage, RSA keys below 2048 bits, RSA-PSS keys, other curves, and HMAC secrets.
 

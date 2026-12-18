@@ -21,10 +21,26 @@ interface CheckResult {
 
 export const handleClientAssertionTest = async (): Promise<CheckResult> => {
   const failures: string[] = [];
+  const warnings: string[] = [];
+  const originalWarn = console.warn;
+
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(' '));
+  };
 
   try {
-    for (const [label, keyParams] of [
-      ['ES256', {name: 'ECDSA', namedCurve: 'P-256'}],
+    for (const [label, keyParams, expectedWarning] of [
+      [
+        'RS256',
+        {
+          name: 'RSASSA-PKCS1-v1_5',
+          modulusLength: 3072,
+          publicExponent: new Uint8Array([1, 0, 1]),
+          hash: 'SHA-256',
+        },
+        null,
+      ],
+      ['ES256', {name: 'ECDSA', namedCurve: 'P-256'}, 'ES256'],
       [
         'RS256',
         {
@@ -33,8 +49,14 @@ export const handleClientAssertionTest = async (): Promise<CheckResult> => {
           publicExponent: new Uint8Array([1, 0, 1]),
           hash: 'SHA-256',
         },
+        'RSA keys shorter than 3072 bits',
       ],
-    ] satisfies [string, EcKeyGenParams | RsaHashedKeyGenParams][]) {
+    ] satisfies [
+      string,
+      EcKeyGenParams | RsaHashedKeyGenParams,
+      string | null,
+    ][]) {
+      const warningsBefore = warnings.length;
       const {privateKey, publicKey} = (await crypto.subtle.generateKey(
         keyParams,
         false,
@@ -90,6 +112,22 @@ export const handleClientAssertionTest = async (): Promise<CheckResult> => {
       ) {
         failures.push(`${label}: jti was not fresh on the second call`);
       }
+
+      const emittedWarnings = warnings.slice(warningsBefore);
+      if (expectedWarning === null) {
+        if (emittedWarnings.length !== 0) {
+          failures.push(
+            `${label} 3072: unexpected warning (${emittedWarnings.join(', ')})`,
+          );
+        }
+      } else if (
+        emittedWarnings.length !== 1 ||
+        !emittedWarnings[0].includes(expectedWarning)
+      ) {
+        failures.push(
+          `${label}: expected 1 warning containing "${expectedWarning}", got ${emittedWarnings.length}`,
+        );
+      }
     }
 
     const {privateKey: wrongCurveKey} = (await crypto.subtle.generateKey(
@@ -114,6 +152,8 @@ export const handleClientAssertionTest = async (): Promise<CheckResult> => {
     }
   } catch (error) {
     failures.push(`threw: ${error.message}`);
+  } finally {
+    console.warn = originalWarn;
   }
 
   return {
