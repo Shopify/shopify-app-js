@@ -1,5 +1,15 @@
 # Changelog
 
+## 8.0.10
+
+### Patch Changes
+
+- Updated dependencies [e4aa34c]
+- Updated dependencies [30a321c]
+  - @shopify/shopify-api@15.2.0
+  - @shopify/shopify-app-session-storage@7.0.8
+  - @shopify/shopify-app-session-storage-memory@8.0.8
+
 ## 8.0.9
 
 ### Patch Changes

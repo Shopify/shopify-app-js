@@ -1,1 +1,1 @@
-export const SHOPIFY_REMIX_LIBRARY_VERSION = '6.0.9';
+export const SHOPIFY_REMIX_LIBRARY_VERSION = '6.0.10';

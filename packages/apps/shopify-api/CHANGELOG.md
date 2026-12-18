@@ -1,5 +1,12 @@
 # Changelog
 
+## 15.2.0
+
+### Minor Changes
+
+- e4aa34c: `createClientAssertion` now signs with ML-DSA-65 keys, the post-quantum algorithm that Shopify accepts for client assertion keys. Pass an ML-DSA-65 private `CryptoKey`, and the assertion's `alg` is `ML-DSA-65` (RFC 9964). This needs a runtime whose Web Crypto API implements ML-DSA, such as Node.js 24.7 or later; on Node.js 22 and Cloudflare Workers, keep signing with an RSA key of 3072 bits or more. ML-DSA-44 and ML-DSA-87 keys throw `InvalidClientAssertionError`, because Shopify accepts only ML-DSA-65.
+- 30a321c: `createClientAssertion` now logs a one-time deprecation warning per process when signing with an `ES256` (ECDSA P-256) key or an RSA key shorter than 3072 bits (2048 to 3071 bits), recommending rotation to an `ML-DSA-65` key or an RSA key of at least 3072 bits. Existing registered `ES256` and 2048-to-3071-bit RSA keys continue to sign valid JWTs without breaking changes.
+
 ## 15.1.5
 
 ### Patch Changes
