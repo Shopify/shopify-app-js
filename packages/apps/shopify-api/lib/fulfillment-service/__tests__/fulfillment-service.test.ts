@@ -87,6 +87,38 @@ describe('fulfillment service', () => {
           reason: ValidationErrorReason.MissingBody,
         });
       });
+
+      it.each([' {"a":1}', 'not-json', '[{}]', '"text"', '{bad'])(
+        'fails if the body is %p, which is not a JSON object',
+        async (rawBody) => {
+          // GIVEN
+          const shopify = shopifyApi(testConfig());
+
+          const req: NormalizedRequest = {
+            method: 'GET',
+            url: 'https://my-app.my-domain.io',
+            headers: {
+              [ShopifyHeader.Hmac]: await createSHA256HMAC(
+                shopify.config.apiSecretKey,
+                rawBody,
+                HashFormat.Base64,
+              ),
+            },
+          };
+
+          // WHEN
+          const result = await shopify.fulfillmentService.validate({
+            rawBody,
+            rawRequest: req,
+          });
+
+          // THEN
+          expect(result).toMatchObject({
+            valid: false,
+            reason: ValidationErrorReason.InvalidHmac,
+          });
+        },
+      );
     });
 
     it('succeeds if the body and HMAC header are correct', async () => {

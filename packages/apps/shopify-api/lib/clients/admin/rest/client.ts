@@ -86,7 +86,6 @@ export class RestClient {
     this.session = session;
     this.apiVersion = apiVersion ?? config.apiVersion;
     this.client = createAdminRestApiClient({
-      scheme: config.hostScheme,
       storeDomain: session.shop,
       apiVersion: apiVersion ?? config.apiVersion,
       accessToken: config.isCustomStoreApp

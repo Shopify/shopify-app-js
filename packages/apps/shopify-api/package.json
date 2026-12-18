@@ -1,12 +1,12 @@
 {
   "name": "@shopify/shopify-api",
-  "version": "15.1.4",
+  "version": "15.1.5",
   "description": "Shopify API Library for Node - accelerate development with support for authentication, graphql proxy, webhooks",
   "types": "./dist/ts/lib/index.d.ts",
   "module": "./dist/esm/lib/index.mjs",
   "main": "./dist/cjs/lib/index.js",
   "engines": {
-    "node": "^22.20.0 || >=24.5.0"
+    "node": ">=22.0.0"
   },
   "exports": {
     ".": {

@@ -20,10 +20,7 @@ const RED = '\x1b[31m';
 const GREEN = '\x1b[32m';
 const RESET = '\x1b[39m';
 
-const RestClient = restClientClass({
-  config: {...config, hostScheme: 'http'},
-  formatPaths: false,
-});
+const RestClient = restClientClass({config, formatPaths: false});
 
 /* eslint-disable no-process-env */
 const apiServerPort: number = parseInt(
