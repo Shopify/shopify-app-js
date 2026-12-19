@@ -283,6 +283,49 @@ describe('Webhook validation', () => {
       },
     );
 
+    it('uses a newer offline session after an invalid_grant refresh race', async () => {
+      const sessionStorage = new MemorySessionStorage();
+      const shopify = shopifyApp(testConfig({sessionStorage}));
+      const staleSession = await setUpValidSession(sessionStorage, {
+        expires: new Date(Date.now() - 1000),
+        accessToken: 'stale-access-token',
+        refreshToken: 'stale-refresh-token',
+      });
+      const currentSession = await setUpValidSession(sessionStorage, {
+        expires: new Date(Date.now() + 60 * 60 * 1000),
+        accessToken: 'current-access-token',
+        refreshToken: 'current-refresh-token',
+      });
+      const loadStoredSession = sessionStorage.loadSession.bind(sessionStorage);
+      jest
+        .spyOn(sessionStorage, 'loadSession')
+        .mockResolvedValueOnce(staleSession)
+        .mockImplementation(loadStoredSession);
+
+      await mockExternalRequest({
+        request: new Request(`https://${TEST_SHOP}/admin/oauth/access_token`, {
+          method: 'POST',
+        }),
+        response: new Response(JSON.stringify({error: 'invalid_grant'}), {
+          status: 401,
+          statusText: 'Unauthorized',
+        }),
+      });
+
+      const body = JSON.stringify({some: 'data'});
+      const result = await shopify.authenticate.webhook(
+        new Request(`${APP_URL}/webhooks`, {
+          method: 'POST',
+          body,
+          headers: webhookHeaders(body),
+        }),
+      );
+
+      expect(result.session?.accessToken).toBe(currentSession.accessToken);
+      expect(result.session?.refreshToken).toBe(currentSession.refreshToken);
+      expect(result.admin).toBeDefined();
+    });
+
     it.each([401, 429, 500, 503])(
       'preserves webhook retries when refresh returns %s',
       async (status) => {
