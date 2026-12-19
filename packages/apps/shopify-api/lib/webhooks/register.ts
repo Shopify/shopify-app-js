@@ -265,8 +265,8 @@ function categorizeHandlers(
       delete toCreate[existingKey];
 
       if (!areHandlerFieldsEqual(existingHandler, handler)) {
-        toUpdate[existingKey] = handler;
-        toUpdate[existingKey].id = existingHandler.id;
+        // Copy so the shop-specific id doesn't leak into the shared registry handler
+        toUpdate[existingKey] = {...handler, id: existingHandler.id};
       }
     } else {
       toDelete[existingKey] = existingHandler;

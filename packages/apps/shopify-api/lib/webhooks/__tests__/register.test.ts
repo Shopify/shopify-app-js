@@ -434,6 +434,55 @@ describe('shopify.webhooks.register', () => {
     assertRegisterResponse({registerReturn, topic, responses});
   });
 
+  it('does not leak an updated subscription id into the registry for later creates', async () => {
+    const shopify = shopifyApi(testConfig());
+
+    const topic = 'PRODUCTS_CREATE';
+    const handler: WebhookHandler = {
+      ...HTTP_HANDLER,
+      metafieldNamespaces: ['new-namespace'],
+    };
+
+    // First shop already has the subscription with different fields, so it is updated by id
+    await registerWebhook({
+      shopify,
+      topic,
+      handler,
+      checkMockResponse: mockResponses.webhookCheckResponse,
+      responses: [mockResponses.successUpdateResponse],
+    });
+    assertWebhookRegistrationRequest(
+      shopify.config.apiVersion,
+      'webhookSubscriptionUpdate',
+      `id: "${mockResponses.TEST_WEBHOOK_ID}"`,
+      {
+        callbackUrl: `"https://test_host_name/webhooks"`,
+        metafieldNamespaces: '["new-namespace"]',
+      },
+    );
+
+    expect(shopify.webhooks.getHandlers(topic)[0].id).toBeUndefined();
+
+    // Next shop has no subscription, so it must be created by topic, not with the previous shop's id
+    queueMockResponses(
+      [JSON.stringify(mockResponses.webhookCheckEmptyResponse)],
+      [JSON.stringify(mockResponses.successResponse)],
+    );
+    const registerReturn = await shopify.webhooks.register({session});
+
+    assertWebhookCheckRequest(shopify.config.apiVersion, {session});
+    assertWebhookRegistrationRequest(
+      shopify.config.apiVersion,
+      'webhookSubscriptionCreate',
+      `topic: ${topic}`,
+      {
+        callbackUrl: `"https://test_host_name/webhooks"`,
+        metafieldNamespaces: '["new-namespace"]',
+      },
+    );
+    expect(registerReturn[topic][0].operation).toEqual(WebhookOperation.Create);
+  });
+
   it('returns which operation was done for each handler', async () => {
     const shopify = shopifyApi(testConfig());
 
