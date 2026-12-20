@@ -1,5 +1,23 @@
 # @shopify/shopify-app-session-storage-redis
 
+## 9.0.0
+
+### Major Changes
+
+- 74c1d3a: `RedisSessionStorage.withCredentials` now connects to Redis over TLS, with a `rediss://` URL. If your Redis server doesn't support TLS, pass a `redis://` URL to the `RedisSessionStorage` constructor instead.
+
+## 8.0.6
+
+## 8.0.5
+
+## 8.0.4
+
+## 8.0.3
+
+## 8.0.2
+
+## 8.0.1
+
 ## 8.0.0
 
 ### Patch Changes

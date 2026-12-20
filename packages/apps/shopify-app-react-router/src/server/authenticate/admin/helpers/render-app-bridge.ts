@@ -1,4 +1,5 @@
 import {BasicParams, AppDistribution} from '../../../types';
+import {APP_BRIDGE_RESPONSE_STATUS_TEXT} from '../../const';
 import {appBridgeUrl} from '../../helpers/app-bridge-url';
 import {addDocumentResponseHeaders} from '../../helpers/add-response-headers';
 
@@ -49,6 +50,6 @@ export function renderAppBridge(
       <script data-api-key="${config.apiKey}" src="${appBridgeUrl()}"></script>
       ${redirectToScript}
     `,
-    {headers: responseHeaders},
+    {headers: responseHeaders, statusText: APP_BRIDGE_RESPONSE_STATUS_TEXT},
   );
 }

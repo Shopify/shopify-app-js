@@ -10,7 +10,7 @@ import {logger} from '../logger';
 import * as ShopifyErrors from '../error';
 
 import {decodeSessionToken} from './decode-session-token';
-import type {GetCurrentSessionIdParams} from './types';
+import type {GetCurrentSessionIdParams, JwtPayload} from './types';
 import {Session} from './session';
 
 export function getJwtSessionId(config: ConfigInterface) {
@@ -53,7 +53,7 @@ export function getCurrentSessionId(config: ConfigInterface) {
         }
 
         const jwtPayload = await decodeSessionToken(config)(matches[1]);
-        const shop = jwtPayload.dest.replace(/^https:\/\//, '');
+        const shop = getAdminTokenShop(jwtPayload);
 
         log.debug('Found valid JWT payload', {shop, isOnline});
 
@@ -81,6 +81,30 @@ export function getCurrentSessionId(config: ConfigInterface) {
 
     return undefined;
   };
+}
+
+// Session tokens from checkout and customer account extensions are signed with
+// the same secret, so only an Admin token's claims may select an Admin session:
+// an https shop origin as the destination, issued by that shop's admin.
+function getAdminTokenShop(payload: JwtPayload): string {
+  const {dest, iss} = payload;
+  const destination =
+    typeof dest === 'string' && URL.canParse(dest) ? new URL(dest) : undefined;
+
+  if (
+    !destination ||
+    typeof iss !== 'string' ||
+    destination.protocol !== 'https:' ||
+    (dest !== destination.origin && dest !== `${destination.origin}/`) ||
+    (iss !== `${destination.origin}/admin` &&
+      iss !== `${destination.host}/admin`)
+  ) {
+    throw new ShopifyErrors.InvalidJwtError(
+      'Session token is not an Admin session token',
+    );
+  }
+
+  return destination.hostname;
 }
 
 export function customAppSession(config: ConfigInterface) {

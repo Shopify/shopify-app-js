@@ -451,6 +451,7 @@ async function validSession(
   const validJWT = await new SignJWT({
     sub: '1234',
     aud: shopify.api.config.apiKey,
+    iss: `https://${TEST_SHOP}/admin`,
     dest: `https://${TEST_SHOP}`,
   })
     .setProtectedHeader({alg: 'HS256'})

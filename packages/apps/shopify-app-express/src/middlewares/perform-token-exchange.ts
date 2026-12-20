@@ -11,6 +11,7 @@ import {AppConfigInterface} from '../config-types';
 import {WITHIN_MILLISECONDS_OF_EXPIRY} from '../helpers/ensure-offline-token-is-not-expired';
 import {respondToInvalidSessionToken} from '../helpers/respond-to-invalid-session-token';
 import {invalidateAccessToken} from '../helpers/invalidate-access-token';
+import {getAdminTokenShop} from '../helpers/get-admin-token-shop';
 
 interface PerformTokenExchangeParams {
   req: Request;
@@ -64,7 +65,17 @@ export async function performTokenExchange({
 
   try {
     const payload = await api.session.decodeSessionToken(sessionToken);
-    const shop = new URL(payload.dest).hostname;
+    const shop = getAdminTokenShop(payload);
+    if (!shop) {
+      logger.debug('Session token is not an Admin session token');
+      respondToInvalidSessionToken({
+        api,
+        req,
+        res,
+        message: 'Session token is not an Admin session token',
+      });
+      return;
+    }
     const sub = payload.sub;
 
     const sessionId = config.useOnlineTokens

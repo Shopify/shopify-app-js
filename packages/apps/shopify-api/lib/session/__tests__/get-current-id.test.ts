@@ -146,6 +146,44 @@ describe('loadCurrentSession', () => {
     ).resolves.toEqual(offlineSessionId);
   });
 
+  it.each([
+    [
+      'checkout extension token',
+      {
+        iss: 'https://test-shop.myshopify.io/checkouts',
+        dest: 'test-shop.myshopify.io',
+      },
+    ],
+    [
+      'checkout issuer with absolute destination',
+      {iss: 'https://test-shop.myshopify.io/checkouts'},
+    ],
+    ['bare destination', {dest: 'test-shop.myshopify.io'}],
+    ['missing issuer', {iss: undefined}],
+    ['issuer for another shop', {iss: 'https://other-shop.myshopify.io/admin'}],
+    ['destination with a path', {dest: 'https://test-shop.myshopify.io/admin'}],
+  ])(
+    'rejects a %s instead of returning an Admin session id',
+    async (_name, claims) => {
+      const shopify = shopifyApi(testConfig({isEmbeddedApp: true}));
+      const token = await signJWT(shopify.config.apiSecretKey, {
+        ...jwtPayload,
+        ...claims,
+      } as JwtPayload);
+      const request: NormalizedRequest = {
+        method: 'GET',
+        headers: {Authorization: `Bearer ${token}`},
+        url: 'https://my-test-app.myshopify.io/my-endpoint',
+      };
+
+      for (const isOnline of [true, false]) {
+        await expect(
+          shopify.session.getCurrentId({isOnline, rawRequest: request}),
+        ).rejects.toBeInstanceOf(ShopifyErrors.InvalidJwtError);
+      }
+    },
+  );
+
   test('fails to load a cookie session id for embedded apps', async () => {
     const shopify = shopifyApi(testConfig({isEmbeddedApp: true}));
 

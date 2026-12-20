@@ -1,5 +1,71 @@
 # Changelog
 
+## 8.0.9
+
+### Patch Changes
+
+- Updated dependencies [74c1d3a]
+- Updated dependencies [74c1d3a]
+- Updated dependencies [74c1d3a]
+  - @shopify/shopify-api@15.1.5
+  - @shopify/shopify-app-session-storage@7.0.7
+  - @shopify/shopify-app-session-storage-memory@8.0.7
+
+## 8.0.8
+
+### Patch Changes
+
+- 3b47bf4: Harden methods that verify an admin id token.
+- Updated dependencies [3b47bf4]
+  - @shopify/shopify-api@15.1.4
+  - @shopify/shopify-app-session-storage@7.0.6
+  - @shopify/shopify-app-session-storage-memory@8.0.6
+
+## 8.0.7
+
+### Patch Changes
+
+- Updated dependencies [184b467]
+  - @shopify/shopify-api@15.1.3
+  - @shopify/shopify-app-session-storage@7.0.5
+  - @shopify/shopify-app-session-storage-memory@8.0.5
+
+## 8.0.6
+
+### Patch Changes
+
+- Updated dependencies [2134336]
+  - @shopify/shopify-api@15.1.2
+  - @shopify/shopify-app-session-storage@7.0.4
+  - @shopify/shopify-app-session-storage-memory@8.0.4
+
+## 8.0.5
+
+### Patch Changes
+
+- Updated dependencies [4893aae]
+  - @shopify/shopify-api@15.1.1
+  - @shopify/shopify-app-session-storage@7.0.3
+  - @shopify/shopify-app-session-storage-memory@8.0.3
+
+## 8.0.4
+
+### Patch Changes
+
+- Updated dependencies [f07e218]
+  - @shopify/shopify-api@15.1.0
+  - @shopify/shopify-app-session-storage@7.0.2
+  - @shopify/shopify-app-session-storage-memory@8.0.2
+
+## 8.0.3
+
+### Patch Changes
+
+- Updated dependencies [79671d2]
+  - @shopify/shopify-api@15.0.1
+  - @shopify/shopify-app-session-storage@7.0.1
+  - @shopify/shopify-app-session-storage-memory@8.0.1
+
 ## 8.0.2
 
 ### Patch Changes

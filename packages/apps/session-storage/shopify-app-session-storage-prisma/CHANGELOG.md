@@ -1,5 +1,19 @@
 # @shopify/shopify-app-session-storage-prisma
 
+## 11.0.7
+
+## 11.0.6
+
+## 11.0.5
+
+## 11.0.4
+
+## 11.0.3
+
+## 11.0.2
+
+## 11.0.1
+
 ## 11.0.0
 
 ### Patch Changes

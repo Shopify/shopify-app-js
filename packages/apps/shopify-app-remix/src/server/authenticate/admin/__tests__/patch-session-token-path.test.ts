@@ -55,4 +55,24 @@ describe('authorize.admin path session token path', () => {
       `<script data-api-key="${config.apiKey}" src="${APP_BRIDGE_URL}"></script>`,
     );
   });
+
+  test.each(['', '?shop=attacker.example', '?shop=*'])(
+    'Only allows the Shopify admin to frame the bounce page when the query is "%s"',
+    async (query) => {
+      // GIVEN
+      const shopify = shopifyApp(testConfig());
+
+      // WHEN
+      const response = await getThrownResponse(
+        shopify.authenticate.admin,
+        new Request(`${APP_URL}/auth/session-token${query}`),
+      );
+
+      // THEN
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Content-Security-Policy')).toEqual(
+        'frame-ancestors https://admin.shopify.com https://*.spin.dev https://admin.myshopify.io https://admin.shop.dev;',
+      );
+    },
+  );
 });

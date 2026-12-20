@@ -6,15 +6,18 @@ export class MySqlConnection implements RdbmsConnection {
   private ready: Promise<void>;
   private dbUrl: URL;
   private connectionPoolLimit: number;
+  private ssl: mysql.PoolOptions['ssl'];
   private pool: mysql.Pool;
 
   constructor(
     dbUrl: URL,
     sessionStorageIdentifier: string,
     connectionPoolLimit: number,
+    ssl?: mysql.PoolOptions['ssl'],
   ) {
     this.dbUrl = dbUrl;
     this.connectionPoolLimit = connectionPoolLimit;
+    this.ssl = ssl;
     this.ready = this.init();
     this.sessionStorageIdentifier = sessionStorageIdentifier;
   }
@@ -103,6 +106,7 @@ export class MySqlConnection implements RdbmsConnection {
       password: decodeURIComponent(this.dbUrl.password),
       database: this.getDatabase(),
       port: Number(this.dbUrl.port),
+      ssl: this.ssl,
     });
   }
 }

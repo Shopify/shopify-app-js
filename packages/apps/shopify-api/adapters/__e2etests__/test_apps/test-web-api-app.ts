@@ -1,5 +1,5 @@
 import '../../web-api';
-import {Headers} from '../../../runtime/http';
+import {Headers, setAbstractFetchFunc} from '../../../runtime/http';
 import {
   DataType,
   PutRequestParams,
@@ -7,7 +7,7 @@ import {
 } from '../../../lib/clients/types';
 import {Session} from '../../../lib';
 import {restClientClass} from '../../../lib/clients/admin';
-import {config, matchHeaders, session} from '../utils';
+import {config, fetchOverHttp, matchHeaders, session} from '../utils';
 import {
   TestResponse,
   TestConfig,
@@ -16,16 +16,16 @@ import {
   TestType,
 } from '../test_config_types';
 import {handleGraphqlTest} from '../test_handle_graphql';
+import {handleClientAssertionTest} from '../test_handle_client_assertion';
 
 /* Codes for different Colours */
 const RED = '\x1b[31m';
 const GREEN = '\x1b[32m';
 const RESET = '\x1b[39m';
 
-const RestClient = restClientClass({
-  config: {...config, hostScheme: 'http'},
-  formatPaths: false,
-});
+setAbstractFetchFunc(fetchOverHttp(fetch));
+
+const RestClient = restClientClass({config, formatPaths: false});
 
 const defaultRetryTimer = RestClient.RETRY_WAIT_TIME;
 let testCount = 0;
@@ -72,7 +72,16 @@ export default {
         )}\n`,
       );
 
-      if (testRequest.type === TestType.Graphql) {
+      if (testRequest.type === TestType.ClientAssertion) {
+        const result = await handleClientAssertionTest();
+
+        testPassed = result.testPassed;
+        testFailedDebug = result.testFailedDebug;
+
+        console.log(
+          `[webApi] testPassed=${testPassed}, testFailedDebug=${testFailedDebug}\n`,
+        );
+      } else if (testRequest.type === TestType.Graphql) {
         const result = await handleGraphqlTest({
           apiServer,
           testRequest,

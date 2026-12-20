@@ -111,5 +111,81 @@ describe('authorize.session token header path', () => {
         ),
       );
     });
+
+    it.each(['header', 'search param'])(
+      'does not log the session token sent in the %s',
+      async (source) => {
+        // GIVEN
+        const logFn = jest.fn();
+        const shopify = shopifyApp(
+          testConfig({logger: {log: logFn, level: LogSeverity.Debug}}),
+        );
+        const testSession = await setUpValidSession(shopify.sessionStorage);
+
+        // WHEN
+        const {token} = await getJwt();
+        const url = new URL(
+          `${APP_URL}?embedded=1&shop=${TEST_SHOP}&host=${BASE64_HOST}`,
+        );
+        const headers = new Headers();
+        if (source === 'header') {
+          headers.set('Authorization', `Bearer ${token}`);
+        } else {
+          url.searchParams.set('id_token', token);
+        }
+        const {session} = await shopify.authenticate.admin(
+          new Request(url, {headers}),
+        );
+
+        // THEN
+        expect(session).toBe(testSession);
+        expect(logFn).toHaveBeenCalledWith(
+          LogSeverity.Debug,
+          expect.stringContaining('Attempting to authenticate session token'),
+        );
+        expect(logFn).not.toHaveBeenCalledWith(
+          expect.anything(),
+          expect.stringContaining(token),
+        );
+      },
+    );
+
+    it.each(['header', 'search param'])(
+      'does not log a rejected session token sent in the %s',
+      async (source) => {
+        // GIVEN
+        const logFn = jest.fn();
+        const shopify = shopifyApp(
+          testConfig({logger: {log: logFn, level: LogSeverity.Debug}}),
+        );
+
+        // WHEN
+        const {token} = await getJwt({nbf: Date.now() / 1000 + 60});
+        const url = new URL(
+          `${APP_URL}?embedded=1&shop=${TEST_SHOP}&host=${BASE64_HOST}`,
+        );
+        const headers = new Headers();
+        if (source === 'header') {
+          headers.set('Authorization', `Bearer ${token}`);
+        } else {
+          url.searchParams.set('id_token', token);
+        }
+        const response = await getThrownResponse(
+          shopify.authenticate.admin,
+          new Request(url, {headers}),
+        );
+
+        // THEN
+        expect(response.status).toBe(source === 'header' ? 401 : 302);
+        expect(logFn).toHaveBeenCalledWith(
+          LogSeverity.Debug,
+          expect.stringContaining('"nbf" claim timestamp check failed'),
+        );
+        expect(logFn).not.toHaveBeenCalledWith(
+          expect.anything(),
+          expect.stringContaining(token),
+        );
+      },
+    );
   });
 });
