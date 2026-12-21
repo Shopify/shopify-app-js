@@ -16,6 +16,9 @@ importers:
       '@changesets/cli':
         specifier: ^2.31.0
         version: 2.31.0(@types/node@26.6.5)
+      '@cloudflare/workers-types':
+        specifier: ^4.20260702.1
+        version: 4.20260702.1
       '@jest/types':
         specifier: ^30.4.1
         version: 30.4.1
