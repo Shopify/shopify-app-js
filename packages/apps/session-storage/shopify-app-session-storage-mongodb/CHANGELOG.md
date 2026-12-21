@@ -1,5 +1,7 @@
 # @shopify/shopify-app-session-storage-mongodb
 
+## 9.0.4
+
 ## 9.0.3
 
 ## 9.0.2

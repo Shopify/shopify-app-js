@@ -1,5 +1,14 @@
 # @shopify/shopify-app-react-router
 
+## 4.0.8
+
+### Patch Changes
+
+- Updated dependencies [e4aa34c]
+- Updated dependencies [30a321c]
+  - @shopify/shopify-api@15.2.0
+  - @shopify/shopify-app-session-storage@7.0.8
+
 ## 4.0.7
 
 ### Patch Changes
