@@ -32,6 +32,7 @@ const {session} = await shopify.auth.clientCredentials({
 ```
 
 You can create the assertion with [shopify.auth.createClientAssertion](./createClientAssertion.md), or sign it yourself, for example in a KMS.
+For new keys, use an `ML-DSA-65` key or an RSA key of at least 3072 bits (`RS256`). Existing registered `ES256` (ECDSA P-256) and 2048-to-3071-bit RSA keys continue to work, and `createClientAssertion` emits a one-time deprecation warning per process when signing with them.
 To set up the key and see the claims Shopify expects, read [Get application-only access tokens](https://shopify.dev/docs/apps/build/authentication-authorization/application-only-access-tokens).
 
 ## Redirects
@@ -49,7 +50,7 @@ If you replace the fetch implementation with [`setAbstractFetchFunc`](../../../r
 A `401 invalid_client` response means the assertion was rejected. The response doesn't say why, so check that:
 
 1. The `kid` names an active key registered for this app.
-2. The assertion was signed with that key's private key.
+2. The assertion was signed with that key's private key, and its `alg` header is the algorithm of that key: `ML-DSA-65`, `RS256`, or `ES256`.
 3. The `aud` is `https://{the shop's permanent domain}/admin/oauth/access_token`, which is not necessarily the host your app posted to.
 4. The `iss` and `sub` are the `client_id` the request sends.
 5. The assertion is new. Each one can only be used once.
