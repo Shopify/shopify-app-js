@@ -1,5 +1,7 @@
 # @shopify/shopify-app-session-storage-memory
 
+## 8.0.9
+
 ## 8.0.8
 
 ## 8.0.7
