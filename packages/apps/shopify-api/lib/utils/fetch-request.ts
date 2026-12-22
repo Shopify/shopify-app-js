@@ -3,7 +3,10 @@ import {LogSeverity} from '../types';
 import {abstractFetch} from '../../runtime';
 import {ConfigInterface} from '../base-types';
 
-const OAUTH_TOKEN_ENDPOINT_PATH = '/admin/oauth/access_token';
+const OAUTH_TOKEN_ENDPOINT_PATHS = [
+  '/admin/oauth/access_token',
+  '/auth/access_token',
+];
 
 // Token endpoint bodies carry OAuth secrets, so they must not reach the logs. The OAuth helpers
 // set `logRequestBody: false` on their token requests, and this check is a second guard for a
@@ -18,7 +21,9 @@ function canLogRequestBody(url: string): boolean {
     const normalizedUrl = decodeURIComponent(new URL(url).href)
       .toLowerCase()
       .replace(/\/{2,}/g, '/');
-    return !normalizedUrl.includes(OAUTH_TOKEN_ENDPOINT_PATH);
+    return !OAUTH_TOKEN_ENDPOINT_PATHS.some((path) =>
+      normalizedUrl.includes(path),
+    );
   } catch {
     return false;
   }
