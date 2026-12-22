@@ -6,7 +6,7 @@ import {testConfig} from '../../__tests__/test-config';
 import {Shopify, shopifyApi} from '../..';
 
 import {HTTP_HANDLER, HTTP_HANDLER_WITHOUT_CALLBACK} from './handlers';
-import {getTestExpressApp, headers, hmac} from './utils';
+import {getTestExpressApp, headers, hmac, signRfc9421Webhook} from './utils';
 
 interface TestResponseInterface {
   errorThrown: boolean;
@@ -315,6 +315,119 @@ describe('shopify.webhooks.process', () => {
       .expect(StatusCode.InternalServerError);
 
     expect(response.body.data.errorThrown).toBeTruthy();
+  });
+
+  describe('RFC 9421 (shopify-webhook-v1) verification', () => {
+    it('verifies and dispatches a valid RFC 9421 Classic webhook without legacy HMAC', async () => {
+      const shopify = shopifyApi(
+        testConfig({
+          apiKey: 'test-api-key',
+          apiSecretKey: 'kitties are cute',
+          isEmbeddedApp: true,
+        }),
+      );
+      const app = getTestApp(shopify);
+      shopify.webhooks.addHandlers({
+        PRODUCTS_CREATE: {...HTTP_HANDLER, callback: blockingWebhookHandler},
+      });
+
+      const now = Math.floor(Date.now() / 1000);
+      const reqHeaders = signRfc9421Webhook({
+        secret: shopify.config.apiSecretKey,
+        keyId: shopify.config.apiKey,
+        body: rawBody,
+        created: now - 5,
+        expires: now + 295,
+        headers: {
+          'Content-Type': 'application/json',
+          'Shopify-Api-Key': shopify.config.apiKey,
+          'X-Shopify-Topic': 'products/create',
+          'X-Shopify-Shop-Domain': 'shop1.myshopify.io',
+          'X-Shopify-Api-Version': '2026-10',
+          'X-Shopify-Webhook-Id': 'rfc9421-wh-1',
+        },
+      });
+
+      const response = await request(app)
+        .post('/webhooks')
+        .set(reqHeaders)
+        .send(rawBody)
+        .expect(StatusCode.Ok);
+
+      expect(response.body.data.errorThrown).toBeFalsy();
+      expect(blockingWebhookHandlerCalled).toBeTruthy();
+    });
+
+    it('rejects an expired RFC 9421 webhook with 401 without calling the handler even when legacy HMAC is valid', async () => {
+      const shopify = shopifyApi(
+        testConfig({
+          apiKey: 'test-api-key',
+          apiSecretKey: 'kitties are cute',
+          isEmbeddedApp: true,
+        }),
+      );
+      const app = getTestApp(shopify);
+      shopify.webhooks.addHandlers({
+        PRODUCTS_CREATE: {...HTTP_HANDLER, callback: blockingWebhookHandler},
+      });
+
+      const now = Math.floor(Date.now() / 1000);
+      const reqHeaders = signRfc9421Webhook({
+        secret: shopify.config.apiSecretKey,
+        keyId: shopify.config.apiKey,
+        body: rawBody,
+        created: now - 600,
+        expires: now - 300,
+        headers: {
+          'Content-Type': 'application/json',
+          'Shopify-Api-Key': shopify.config.apiKey,
+          'X-Shopify-Topic': 'products/create',
+          'X-Shopify-Shop-Domain': 'shop1.myshopify.io',
+          'X-Shopify-Api-Version': '2026-10',
+          'X-Shopify-Webhook-Id': 'rfc9421-wh-expired',
+          'X-Shopify-Hmac-Sha256': hmac(shopify.config.apiSecretKey, rawBody),
+        },
+      });
+
+      const response = await request(app)
+        .post('/webhooks')
+        .set(reqHeaders)
+        .send(rawBody)
+        .expect(StatusCode.Unauthorized);
+
+      expect(response.body.data.errorThrown).toBeTruthy();
+      expect(blockingWebhookHandlerCalled).toBeFalsy();
+    });
+
+    it('falls back to legacy HMAC and dispatches when only Web Bot Auth sig1 is present', async () => {
+      const shopify = shopifyApi(
+        testConfig({
+          apiKey: 'test-api-key',
+          apiSecretKey: 'kitties are cute',
+          isEmbeddedApp: true,
+        }),
+      );
+      const app = getTestApp(shopify);
+      shopify.webhooks.addHandlers({
+        PRODUCTS_CREATE: {...HTTP_HANDLER, callback: blockingWebhookHandler},
+      });
+
+      const now = Math.floor(Date.now() / 1000);
+      const response = await request(app)
+        .post('/webhooks')
+        .set({
+          ...headers({hmac: hmac(shopify.config.apiSecretKey, rawBody)}),
+          'Signature-Input': `sig1=("@method" "@target-uri");created=${now};expires=${
+            now + 300
+          };keyid="wba-key";tag="web-bot-auth"`,
+          Signature: 'sig1=:AAAA:',
+        })
+        .send(rawBody)
+        .expect(StatusCode.Ok);
+
+      expect(response.body.data.errorThrown).toBeFalsy();
+      expect(blockingWebhookHandlerCalled).toBeTruthy();
+    });
   });
 });
 

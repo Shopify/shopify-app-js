@@ -157,7 +157,16 @@ export interface WebhookProcessParams extends AdapterArgs {
   context?: any;
 }
 
-export interface WebhookValidateParams extends WebhookProcessParams {}
+export interface WebhookValidateParams extends WebhookProcessParams {
+  /**
+   * Expected RFC 9421 `keyid` parameter for webhook signature verification.
+   * Overrides `config.webhookKeyId` and `config.apiKey`.
+   *
+   * Useful for Admin-created shop webhooks (`"shop:<domain>"`) or custom-secret
+   * webhooks (`"default"`).
+   */
+  keyId?: string;
+}
 
 export const WebhookValidationErrorReason = {
   ...ValidationErrorReason,

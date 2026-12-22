@@ -66,6 +66,7 @@ export function validateConfig<Params extends ConfigParams>(
     privateAppStorefrontAccessToken,
     billing,
     future,
+    webhookKeyId,
     ...mandatoryParams
   } = params;
 
@@ -90,6 +91,7 @@ export function validateConfig<Params extends ConfigParams>(
       privateAppStorefrontAccessToken ?? config.privateAppStorefrontAccessToken,
     billing: billing ?? config.billing,
     future: future ?? config.future,
+    webhookKeyId: webhookKeyId || config.webhookKeyId,
   });
 
   if (

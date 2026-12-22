@@ -291,7 +291,7 @@ export function validateHmacFromRequestFactory(config: ConfigInterface) {
   };
 }
 
-function isJsonObject(rawBody: string): boolean {
+export function isJsonObject(rawBody: string): boolean {
   // The body must start with "{", with nothing before it. String() keeps
   // untyped callers that pass a Buffer working.
   if (!String(rawBody).startsWith('{')) {
