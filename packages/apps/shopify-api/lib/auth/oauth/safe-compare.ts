@@ -1,4 +1,5 @@
 import * as ShopifyErrors from '../../error';
+import {timingSafeEqual} from '../../../runtime/crypto/utils';
 
 export type SafeCompare = (
   strA: string | Record<string, string> | string[] | number[],
@@ -21,17 +22,3 @@ export const safeCompare: SafeCompare = (strA, strB) => {
   }
   return false;
 };
-
-// Buffer must be same length for this function to be secure.
-function timingSafeEqual(
-  bufA: ArrayBuffer | Uint8Array,
-  bufB: ArrayBuffer | Uint8Array,
-): boolean {
-  const viewA = new Uint8Array(bufA);
-  const viewB = new Uint8Array(bufB);
-  let out = 0;
-  for (let i = 0; i < viewA.length; i++) {
-    out |= viewA[i] ^ viewB[i];
-  }
-  return out === 0;
-}

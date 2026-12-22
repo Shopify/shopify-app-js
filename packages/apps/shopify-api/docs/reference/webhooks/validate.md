@@ -8,6 +8,8 @@ This method can be used to validate app-specific and shop-specific webhooks.
 ## Example
 
 ```ts
+import {WebhookValidationErrorReason} from '@shopify/shopify-api';
+
 app.post('/webhooks', express.text({type: '*/*'}), async (req, res) => {
   const result = await shopify.webhooks.validate({
     rawBody: req.body, // is a string
@@ -17,10 +19,12 @@ app.post('/webhooks', express.text({type: '*/*'}), async (req, res) => {
 
   if (!result.valid) {
     // This is not a valid request!
-    res.send(400); // Bad Request
+    res.sendStatus(
+      result.reason === WebhookValidationErrorReason.InvalidHmac ? 401 : 400,
+    );
     return;
   }
-  const { topic, domain, webhookId } = result;
+  const {topic, domain, webhookId} = result;
   // Run my webhook-processing code here
 });
 ```
@@ -46,6 +50,12 @@ The HTTP Request object used by your runtime.
 `AdapterResponse` | :exclamation: required for Node.js
 
 The HTTP Response object used by your runtime. Required for Node.js.
+
+### keyId
+
+`string`
+
+Optional per-call override for the expected RFC 9421 `keyid` parameter during webhook signature verification. Overrides `config.webhookKeyId` and `config.apiKey` (useful for Admin-created shop webhooks `"shop:<shop-domain>"` or custom-secret webhooks `"default"`).
 
 ## Return
 
