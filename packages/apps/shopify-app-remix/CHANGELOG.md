@@ -1,5 +1,13 @@
 # @shopify/shopify-app-remix
 
+## 6.0.11
+
+### Patch Changes
+
+- Updated dependencies [3306b67]
+  - @shopify/shopify-api@15.3.0
+  - @shopify/shopify-app-session-storage@7.0.9
+
 ## 6.0.10
 
 ### Patch Changes

@@ -1,1 +1,1 @@
-export const SHOPIFY_API_LIBRARY_VERSION = '15.2.0';
+export const SHOPIFY_API_LIBRARY_VERSION = '15.3.0';

@@ -1,5 +1,7 @@
 # @shopify/shopify-app-session-storage
 
+## 7.0.9
+
 ## 7.0.8
 
 ## 7.0.7
