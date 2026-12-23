@@ -1,10 +1,8 @@
+import {isRouteErrorResponse} from 'react-router';
 import {APP_BRIDGE_RESPONSE_STATUS_TEXT} from '../authenticate/const';
 
 export function errorBoundary(error: any) {
-  if (
-    error.constructor.name === 'ErrorResponse' ||
-    error.constructor.name === 'ErrorResponseImpl'
-  ) {
+  if (isRouteErrorResponse(error)) {
     // Only the App Bridge pages this package throws are trusted HTML. Any
     // other thrown response may contain user input, so React escapes it.
     if (error.statusText === APP_BRIDGE_RESPONSE_STATUS_TEXT) {
@@ -17,7 +15,6 @@ export function errorBoundary(error: any) {
     const isAppBridgePage =
       typeof error.data === 'string' &&
       error.data.trimStart().startsWith('<script data-api-key=');
-
     return (
       <div>
         {typeof error.data === 'string' && error.data && !isAppBridgePage

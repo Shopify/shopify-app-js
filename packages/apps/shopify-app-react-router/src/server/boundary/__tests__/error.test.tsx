@@ -7,17 +7,27 @@ import {
 } from '../../__test-helpers';
 
 describe('Error boundary', () => {
-  it('returns a string when handling an ErrorResponse', () => {
+  it('returns a response body when handling a route error response', () => {
     // WHEN
-    const result = boundary.error(new ErrorResponse());
+    const result = boundary.error({
+      status: 401,
+      statusText: 'Unauthorized',
+      internal: false,
+      data: 'Handling response',
+    });
 
     // THEN
     expect(result).toEqual(<div>Handling response</div>);
   });
 
-  it('returns a string when handling an ErrorResponseImpl', () => {
+  it('uses the fallback body when a route error response has no data', () => {
     // WHEN
-    const result = boundary.error(new ErrorResponseImpl());
+    const result = boundary.error({
+      status: 500,
+      statusText: 'Internal Server Error',
+      internal: true,
+      data: undefined,
+    });
 
     // THEN
     expect(result).toEqual(<div>Handling response</div>);
@@ -26,11 +36,12 @@ describe('Error boundary', () => {
   it('renders the body of a response thrown by the app as text', () => {
     // GIVEN
     const body = 'Widget <img src=x onerror=alert(1)> not found';
-    const error = Object.assign(new ErrorResponseImpl(), {
+    const error = {
+      internal: false,
       status: 404,
       statusText: 'Not Found',
       data: body,
-    });
+    };
 
     // WHEN
     const result = boundary.error(error);
@@ -48,11 +59,12 @@ describe('Error boundary', () => {
       new Request(url),
     );
     const html = await response.text();
-    const error = Object.assign(new ErrorResponseImpl(), {
+    const error = {
+      internal: false,
       status: response.status,
       statusText: response.statusText,
       data: html,
-    });
+    };
 
     // WHEN
     const result = boundary.error(error);
@@ -70,11 +82,12 @@ describe('Error boundary', () => {
       shopify.authenticate.admin,
       new Request(url),
     );
-    const error = Object.assign(new ErrorResponseImpl(), {
+    const error = {
+      internal: false,
       status: response.status,
       statusText: '',
       data: await response.text(),
-    });
+    };
 
     // WHEN
     const result = boundary.error(error);
@@ -91,6 +104,3 @@ describe('Error boundary', () => {
     expect(result).toThrow();
   });
 });
-
-class ErrorResponse extends Error {}
-class ErrorResponseImpl extends Error {}
