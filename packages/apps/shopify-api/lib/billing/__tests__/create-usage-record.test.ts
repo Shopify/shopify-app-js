@@ -96,6 +96,31 @@ describe('shopify.billing.createUsageRecord', () => {
     }).toMatchMadeHttpRequest();
   });
 
+  test('declares the idempotency key in the mutation and passes it to appUsageRecordCreate', async () => {
+    const shopify = shopifyApi(testConfig({billing}));
+    queueMockResponses([Responses.USAGE_RECORD_CREATE_IDEMPOTENCY_RESPONSE]);
+
+    await shopify.billing.createUsageRecord({
+      session,
+      description: Responses.USAGE_RECORD_DESCRIPTION,
+      price: Responses.USAGE_RECORD_PRICE,
+      subscriptionLineItemId: Responses.USAGE_RECORD_SUBSCRIPTION_ID,
+      idempotencyKey: 'idempotency-key',
+    });
+
+    expect({
+      ...GRAPHQL_BASE_REQUEST,
+      data: {
+        query: expect.stringMatching(
+          /mutation appUsageRecordCreate\([^)]*\$idempotencyKey: String[,)][^{]*\{\s*appUsageRecordCreate\([^)]*idempotencyKey: \$idempotencyKey[,)]/,
+        ),
+        variables: expect.objectContaining({
+          idempotencyKey: 'idempotency-key',
+        }),
+      },
+    }).toMatchMadeHttpRequest();
+  });
+
   test('returns the details of the usage record created when not passing the subscription line item id', async () => {
     const shopify = shopifyApi(testConfig({billing}));
     queueMockResponses(

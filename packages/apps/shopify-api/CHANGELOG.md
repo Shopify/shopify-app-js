@@ -1,5 +1,104 @@
 # Changelog
 
+## 15.2.0
+
+### Minor Changes
+
+- e4aa34c: `createClientAssertion` now signs with ML-DSA-65 keys, the post-quantum algorithm that Shopify accepts for client assertion keys. Pass an ML-DSA-65 private `CryptoKey`, and the assertion's `alg` is `ML-DSA-65` (RFC 9964). This needs a runtime whose Web Crypto API implements ML-DSA, such as Node.js 24.7 or later; on Node.js 22 and Cloudflare Workers, keep signing with an RSA key of 3072 bits or more. ML-DSA-44 and ML-DSA-87 keys throw `InvalidClientAssertionError`, because Shopify accepts only ML-DSA-65.
+- 30a321c: `createClientAssertion` now logs a one-time deprecation warning per process when signing with an `ES256` (ECDSA P-256) key or an RSA key shorter than 3072 bits (2048 to 3071 bits), recommending rotation to an `ML-DSA-65` key or an RSA key of at least 3072 bits. Existing registered `ES256` and 2048-to-3071-bit RSA keys continue to sign valid JWTs without breaking changes.
+
+## 15.1.5
+
+### Patch Changes
+
+- 74c1d3a: Harden request validation:
+
+  - `shopify.webhooks.validate`, `shopify.webhooks.process`, `shopify.flow.validate`, and `shopify.fulfillmentService.validate` now reject a request when its body isn't a JSON object that starts with `{`. If any of your webhook subscriptions deliver XML, switch them to JSON before you upgrade.
+  - `shopify.utils.validateHmac` now rejects an app proxy request when `shop` isn't a valid shop domain, when `logged_in_customer_id` contains anything but digits, and when the request repeats `logged_in_customer_id`, `path_prefix`, `shop`, or `timestamp`, or has more than one place in its query string where those parameters could start. A query parameter of your own whose name ends in one of those names is still accepted unless it sorts where it could be read as that parameter: `customer_timestamp` is accepted, and `start_timestamp`, which sorts between `shop` and `timestamp`, is rejected. Rename a parameter that is rejected. It also now sorts query parameters the way Shopify does, so a request is no longer rejected when a parameter name starts with an upper-case letter, or extends another name with a digit, such as `tag` and `tag2`.
+  - `shopify.auth.callback` now reads `shop` and `code` from the same query values it checks the HMAC against, and throws `InvalidOAuthError` when the callback repeats a query parameter.
+
+- 74c1d3a: Improve redaction:
+
+  - The `InvalidJwtError` that `shopify.session.decodeSessionToken` throws no longer has the session token in its message.
+
+- 74c1d3a: Misc changes:
+
+  - REST resources now percent-encode IDs before adding them to the request path, and throw a `RestResourceError` when an ID is `.` or `..`. `find()` now also throws a `RestResourceError` when the resource's own ID is missing or empty, instead of requesting the list endpoint.
+  - REST resources now ignore `__proto__` and `constructor` keys in the data they load.
+  - The REST client now always calls the shop over HTTPS. The `hostScheme` setting only applies to your app's own URL.
+  - `billing.createUsageRecord` now sends the `idempotencyKey` you pass to Shopify, so repeating a call with the same key doesn't create a second usage record.
+
+## 15.1.4
+
+### Patch Changes
+
+- 3b47bf4: Harden methods that verify an admin id token.
+
+## 15.1.3
+
+### Patch Changes
+
+- 184b467: Never include request bodies in HTTP debug logs for OAuth token requests.
+
+## 15.1.2
+
+### Patch Changes
+
+- 2134336: Keep the request body of OAuth token endpoint calls out of HTTP debug logs for more forms of the endpoint URL, such as extra slashes, percent-encoded characters or a format suffix.
+
+## 15.1.1
+
+### Patch Changes
+
+- 4893aae: Updated `@parcel/watcher`, ` isbot`, ` lossless-json`, ` mongodb`, ` mysql2`, ` pg`, ` pg-connection-string` dependencies
+
+  Update `mongodb` to ^7.8.0 to fix CVE-2026-119179 and SRV host-name validation. MongoDB server 4.4 or newer is required. The driver no longer applies `timeoutMS` or `timeoutMode`; use per-stage timeouts instead.
+
+## 15.1.0
+
+### Minor Changes
+
+- f07e218: Support JWT client assertions in the client credentials grant.
+
+  `shopify.auth.clientCredentials` now takes an optional `clientAssertion`. When you pass one, the request authenticates with the assertion and the app's client secret is never sent — the body carries only `client_id`, `grant_type`, `client_assertion_type`, and `client_assertion`. Calls that omit it keep using the configured client secret, unchanged.
+
+  ```ts
+  const {session} = await shopify.auth.clientCredentials({
+    shop,
+    clientAssertion: assertion,
+  });
+  ```
+
+  An assertion can only be used once. Create a new assertion for each attempt.
+
+  `shopify.auth.clientCredentials` now makes exactly one request and never follows a redirect, for both authentication modes. The request body carries the app's credentials, so following a redirect would hand them to another host. **Compatibility note:** this changes the existing client secret path. A `3xx` response from the access token endpoint, or an opaque redirect in runtimes that filter them, now raises an `HttpResponseError` instead of being followed. The host the request is sent to is unchanged — `domainTransformations` and any other routing configuration still apply as before. If you replace the fetch implementation with `setAbstractFetchFunc`, it must honour `redirect: 'manual'` and must not retry. One that follows a redirect anyway is detected afterwards, through `response.redirected`, and raises an error saying the credentials may already have reached the redirect target.
+
+  **Limitation:** this applies to `clientCredentials` only. The library's other calls that post the client secret to `/admin/oauth/access_token` — `auth.callback`, `tokenExchange`, `refreshToken` and `migrateToExpiringToken` — still follow a redirect from that endpoint, so this release does not make "the library never forwards credentials through a redirect" true everywhere.
+
+  You can sign the assertion yourself, for example in a KMS, or use the new `shopify.auth.createClientAssertion`:
+
+  ```ts
+  const assertion = await shopify.auth.createClientAssertion({
+    shop: 'example.myshopify.com',
+    kid: 'production-2026-10',
+    privateKey,
+  });
+  ```
+
+  The same function is exported from the package root as `createClientAssertion`, for code that holds a key but has no `shopifyApi` object.
+
+  It signs one assertion with a `CryptoKey` your app owns and keeps nothing: it stores no key, caches no assertion, and makes no network request. It picks `RS256` or `ES256` from the key — RSASSA-PKCS1-v1_5 with SHA-256 and a modulus of at least 2048 bits, or ECDSA P-256 — and rejects anything else. See [the `createClientAssertion` documentation](./docs/reference/auth/createClientAssertion.md) for the claims it sets.
+
+## 15.0.1
+
+### Patch Changes
+
+- 79671d2: Set the `HttpOnly` flag on cookies by default, including the OAuth state and session cookies, so browser JavaScript can no longer read them. Pass `httpOnly: false` to opt out. Boolean cookie attributes are now written as flags, so `secure=true` is now just `secure`.
+- Updated dependencies [d7be864]
+  - @shopify/graphql-client@2.0.1
+  - @shopify/admin-api-client@2.0.1
+  - @shopify/storefront-api-client@2.0.1
+
 ## 15.0.0
 
 ### Major Changes

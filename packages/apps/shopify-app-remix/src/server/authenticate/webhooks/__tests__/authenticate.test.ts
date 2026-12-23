@@ -1,15 +1,21 @@
+import crypto from 'crypto';
+
 import {Session} from '@shopify/shopify-api';
 import {MemorySessionStorage} from '@shopify/shopify-app-session-storage-memory';
 import {SessionStorage} from '@shopify/shopify-app-session-storage';
 
 import {shopifyApp} from '../../..';
 import {
+  API_KEY,
+  API_SECRET_KEY,
   APP_URL,
   TEST_SHOP,
   expectAdminApiClient,
   expectTokenRefresh,
   getHmac,
   getThrownResponse,
+  mockExternalRequest,
+  setUpValidSession,
   testConfig,
 } from '../../../__test-helpers';
 import {TestOverridesArg} from '../../../test-helpers/test-config';
@@ -244,6 +250,93 @@ describe('Webhook validation', () => {
   });
 
   describe('Offline token expiration handling', () => {
+    it('returns a sessionless context when offline token refresh fails', async () => {
+      const sessionStorage = new MemorySessionStorage();
+      const shopify = shopifyApp(testConfig({sessionStorage}));
+      await setUpValidSession(sessionStorage, {
+        expires: new Date(Date.now() - 1000),
+        refreshToken: 'invalid-refresh-token',
+      });
+
+      await mockExternalRequest({
+        request: new Request(`https://${TEST_SHOP}/admin/oauth/access_token`, {
+          method: 'POST',
+        }),
+        response: new Response(JSON.stringify({error: 'invalid_request'}), {
+          status: 401,
+          statusText: 'Unauthorized',
+        }),
+      });
+
+      const body = JSON.stringify({some: 'data'});
+      const result = await shopify.authenticate.webhook(
+        new Request(`${APP_URL}/webhooks`, {
+          method: 'POST',
+          body,
+          headers: webhookHeaders(body),
+        }),
+      );
+
+      expect(result.session).toBeUndefined();
+      expect(result.admin).toBeUndefined();
+    });
+
+    it.each([401, 429, 500, 503])(
+      'preserves webhook retries when refresh returns %s',
+      async (status) => {
+        const sessionStorage = new MemorySessionStorage();
+        const shopify = shopifyApp(testConfig({sessionStorage}));
+        await setUpValidSession(sessionStorage, {
+          expires: new Date(Date.now() - 1000),
+          refreshToken: 'invalid-refresh-token',
+        });
+
+        await mockExternalRequest({
+          request: new Request(
+            `https://${TEST_SHOP}/admin/oauth/access_token`,
+            {
+              method: 'POST',
+            },
+          ),
+          response: new Response(
+            JSON.stringify({error: 'temporarily_unavailable'}),
+            {
+              status,
+              statusText: 'Temporarily unavailable',
+            },
+          ),
+        });
+
+        const body = JSON.stringify({some: 'data'});
+        const result = shopify.authenticate.webhook(
+          new Request(`${APP_URL}/webhooks`, {
+            method: 'POST',
+            body,
+            headers: webhookHeaders(body),
+          }),
+        );
+
+        await expect(result).rejects.toMatchObject({status: 500});
+      },
+    );
+
+    it('propagates session storage failures instead of returning a sessionless context', async () => {
+      const sessionStorage = new MemorySessionStorage();
+      const failure = new Response(undefined, {status: 500});
+      jest.spyOn(sessionStorage, 'loadSession').mockRejectedValue(failure);
+      const shopify = shopifyApp(testConfig({sessionStorage}));
+      const body = JSON.stringify({some: 'data'});
+      await expect(
+        shopify.authenticate.webhook(
+          new Request(`${APP_URL}/webhooks`, {
+            method: 'POST',
+            body,
+            headers: webhookHeaders(body),
+          }),
+        ),
+      ).rejects.toBe(failure);
+    });
+
     expectTokenRefresh(
       async (
         sessionStorage: SessionStorage,
@@ -277,7 +370,139 @@ describe('Webhook validation', () => {
       },
     );
   });
+
+  describe('RFC 9421 webhook signature verification', () => {
+    it('authenticates a valid RFC 9421 signed webhook request', async () => {
+      const sessionStorage = new MemorySessionStorage();
+      const shopify = shopifyApp(testConfig({sessionStorage}));
+      const body = {some: 'data'};
+      const bodyString = JSON.stringify(body);
+      const now = Math.trunc(Date.now() / 1000);
+
+      const {apiVersion, shop, topic, webhookId, payload} =
+        await shopify.authenticate.webhook(
+          new Request(`${APP_URL}/webhooks`, {
+            method: 'POST',
+            body: bodyString,
+            headers: rfc9421WebhookHeaders(bodyString, {created: now}),
+          }),
+        );
+
+      expect(apiVersion).toBe('2023-01');
+      expect(shop).toBe(TEST_SHOP);
+      expect(topic).toBe('APP_UNINSTALLED');
+      expect(webhookId).toBe('1234567890');
+      expect(payload).toEqual(body);
+    });
+
+    it('throws a 401 on an expired RFC 9421 signature even when legacy HMAC is valid', async () => {
+      const shopify = shopifyApp(testConfig());
+      const bodyString = JSON.stringify({some: 'data'});
+      const expiredCreated = Math.trunc(Date.now() / 1000) - 600;
+
+      const response = await getThrownResponse(
+        shopify.authenticate.webhook,
+        new Request(`${APP_URL}/webhooks`, {
+          method: 'POST',
+          body: bodyString,
+          headers: rfc9421WebhookHeaders(bodyString, {
+            created: expiredCreated,
+            expires: expiredCreated + 300,
+          }),
+        }),
+      );
+
+      expect(response.status).toBe(401);
+    });
+
+    it('throws a 401 on a tampered RFC 9421 webhook header even when legacy HMAC is valid', async () => {
+      const shopify = shopifyApp(testConfig());
+      const bodyString = JSON.stringify({some: 'data'});
+      const now = Math.trunc(Date.now() / 1000);
+      const signedHeaders = rfc9421WebhookHeaders(bodyString, {created: now});
+
+      const response = await getThrownResponse(
+        shopify.authenticate.webhook,
+        new Request(`${APP_URL}/webhooks`, {
+          method: 'POST',
+          body: bodyString,
+          headers: {
+            ...signedHeaders,
+            'X-Shopify-Topic': 'orders/create',
+          },
+        }),
+      );
+
+      expect(response.status).toBe(401);
+    });
+  });
 });
+
+function rfc9421WebhookHeaders(
+  body: string,
+  {
+    created,
+    expires = created + 300,
+  }: {
+    created: number;
+    expires?: number;
+  },
+): Record<string, string> {
+  const digestB64 = crypto
+    .createHash('sha256')
+    .update(body, 'utf8')
+    .digest('base64');
+  const contentDigest = `sha-256=:${digestB64}:`;
+
+  const baseHeaders: Record<string, string> = {
+    'Content-Digest': contentDigest,
+    'Content-Type': 'application/json',
+    'Shopify-Api-Key': API_KEY,
+    'X-Shopify-API-Version': '2023-01',
+    'X-Shopify-Hmac-Sha256': getHmac(body),
+    'X-Shopify-Shop-Domain': TEST_SHOP,
+    'X-Shopify-Topic': 'app/uninstalled',
+    'X-Shopify-Webhook-Id': '1234567890',
+  };
+
+  const components = [
+    'content-digest',
+    'content-type',
+    'shopify-api-key',
+    'x-shopify-api-version',
+    'x-shopify-shop-domain',
+    'x-shopify-topic',
+    'x-shopify-webhook-id',
+  ];
+
+  const lowerValues: Record<string, string> = {
+    'content-digest': contentDigest,
+    'content-type': 'application/json',
+    'shopify-api-key': API_KEY,
+    'x-shopify-api-version': '2023-01',
+    'x-shopify-shop-domain': TEST_SHOP,
+    'x-shopify-topic': 'app/uninstalled',
+    'x-shopify-webhook-id': '1234567890',
+  };
+
+  const componentList = components.map((c) => `"${c}"`).join(' ');
+  const sigParams = `(${componentList});created=${created};expires=${expires};keyid="${API_KEY}";alg="hmac-sha256";tag="shopify-webhook-v1"`;
+  const signatureBase = [
+    ...components.map((c) => `"${c}": ${lowerValues[c]}`),
+    `"@signature-params": ${sigParams}`,
+  ].join('\n');
+
+  const sigB64 = crypto
+    .createHmac('sha256', API_SECRET_KEY)
+    .update(signatureBase, 'utf8')
+    .digest('base64');
+
+  return {
+    ...baseHeaders,
+    'Signature-Input': `shopify-webhook=${sigParams}`,
+    Signature: `shopify-webhook=:${sigB64}:`,
+  };
+}
 
 function webhookHeaders(
   body: string,

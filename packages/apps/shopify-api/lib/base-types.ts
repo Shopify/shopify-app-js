@@ -28,11 +28,19 @@ export interface ConfigParams<
    */
   apiSecretKey: string;
   /**
-   * An optional previous API secret key used to validate inbound HMACs during secret rotation.
+   * An optional previous API secret key used to validate legacy inbound HMACs during secret rotation.
    *
    * This key is never used to sign outbound requests.
    */
   apiSecretKeyFallback?: string;
+  /**
+   * Optional expected RFC 9421 `keyid` parameter for webhook signature verification.
+   * Defaults to `apiKey` when not specified.
+   *
+   * Useful for Admin-created shop webhooks (`"shop:<domain>"`) or custom-secret
+   * webhooks (`"default"`).
+   */
+  webhookKeyId?: string;
   /**
    * The scopes your app needs to access the API. Not required if using Shopify managed installation.
    */

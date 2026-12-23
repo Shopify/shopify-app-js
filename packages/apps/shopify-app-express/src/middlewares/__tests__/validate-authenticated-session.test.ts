@@ -36,6 +36,7 @@ describe('validateAuthenticatedSession', () => {
       validJWT = await new SignJWT({
         dummy: 'data',
         aud: shopify.api.config.apiKey,
+        iss: `https://${shop}/admin`,
         dest: `https://${shop}`,
       })
         .setProtectedHeader({alg: 'HS256'})
@@ -212,6 +213,7 @@ describe('validateAuthenticatedSession', () => {
       expect((response.error as any).text).toMatch(
         'Failed to parse session token',
       );
+      expect((response.error as any).text).not.toContain(invalidJWT);
     });
 
     it('returns a 500 if the storage throws an error', async () => {

@@ -22,6 +22,7 @@ function buildShopify(overrides: Record<string, any> = {}): ShopifyApp {
 async function signSessionToken(shopify: ShopifyApp) {
   return new SignJWT({
     aud: shopify.api.config.apiKey,
+    iss: `https://${TEST_SHOP}/admin`,
     dest: `https://${TEST_SHOP}`,
     sub: '42',
   })
@@ -33,6 +34,7 @@ async function signSessionToken(shopify: ShopifyApp) {
 async function signWithSecret(shopify: ShopifyApp, secret: string) {
   return new SignJWT({
     aud: shopify.api.config.apiKey,
+    iss: `https://${TEST_SHOP}/admin`,
     dest: `https://${TEST_SHOP}`,
     sub: '42',
   })

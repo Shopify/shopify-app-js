@@ -1,5 +1,33 @@
 # @shopify/shopify-app-session-storage-mysql
 
+## 8.0.8
+
+## 8.0.7
+
+## 8.0.6
+
+## 8.0.5
+
+### Patch Changes
+
+- 408fe14: Raise the minimum mysql2 version to ^3.25.0 to fix CVE-2026-139877 (GHSA-f763-mv98-7rv9), a SQL injection in client-side escaping when MySQL runs with NO_BACKSLASH_ESCAPES in sql_mode.
+
+  Add an `ssl` option for the MySQL connection pool. Use it to configure verified TLS for MySQL authentication with mysql2 3.26 and later, which disable RSA public key retrieval over connections without TLS by default.
+
+## 8.0.4
+
+## 8.0.3
+
+### Patch Changes
+
+- 4893aae: Updated `@parcel/watcher`, ` isbot`, ` lossless-json`, ` mongodb`, ` mysql2`, ` pg`, ` pg-connection-string` dependencies
+
+  Update `mongodb` to ^7.8.0 to fix CVE-2026-119179 and SRV host-name validation. MongoDB server 4.4 or newer is required. The driver no longer applies `timeoutMS` or `timeoutMode`; use per-stage timeouts instead.
+
+## 8.0.2
+
+## 8.0.1
+
 ## 8.0.0
 
 ### Patch Changes

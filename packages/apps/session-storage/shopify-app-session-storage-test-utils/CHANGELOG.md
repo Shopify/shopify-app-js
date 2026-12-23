@@ -1,5 +1,21 @@
 # @shopify/shopify-app-session-storage-test-utils
 
+## 7.0.8
+
+## 7.0.7
+
+## 7.0.6
+
+## 7.0.5
+
+## 7.0.4
+
+## 7.0.3
+
+## 7.0.2
+
+## 7.0.1
+
 ## 7.0.0
 
 ### Patch Changes

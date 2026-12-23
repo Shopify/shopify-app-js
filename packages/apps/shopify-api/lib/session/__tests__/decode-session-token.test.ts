@@ -64,6 +64,22 @@ describe('JWT session token', () => {
     );
   });
 
+  test('leaves the token out of the error message', async () => {
+    const shopify = shopifyApi(testConfig());
+
+    const invalidPayload = {...payload};
+    invalidPayload.nbf = new Date().getTime() / 1000 + 60;
+
+    const token = await signJWT(shopify.config.apiSecretKey, invalidPayload);
+    const error = await shopify.session
+      .decodeSessionToken(token)
+      .catch((thrown) => thrown);
+
+    expect(error).toBeInstanceOf(ShopifyErrors.InvalidJwtError);
+    expect(error.message).toMatch('Failed to parse session token');
+    expect(error.message).not.toContain(token);
+  });
+
   test('fails if the API key is wrong', async () => {
     const shopify = shopifyApi(testConfig({apiKey: 'something_else'}));
 
