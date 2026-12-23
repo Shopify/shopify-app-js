@@ -28,6 +28,12 @@ export interface ConfigParams<
    */
   apiSecretKey: string;
   /**
+   * An optional previous API secret key used to validate legacy inbound HMACs during secret rotation.
+   *
+   * This key is never used to sign outbound requests.
+   */
+  apiSecretKeyFallback?: string;
+  /**
    * Optional expected RFC 9421 `keyid` parameter for webhook signature verification.
    * Defaults to `apiKey` when not specified.
    *
