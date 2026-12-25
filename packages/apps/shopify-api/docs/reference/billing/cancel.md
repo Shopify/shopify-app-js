@@ -17,7 +17,7 @@ try {
     prorate: true,  // Whether to issue prorated credits for the unused portion of the app subscription. Defaults to true.
   })
 } catch (error) {
-  if (error typeof BillingError) {
+  if (error instanceof BillingError) {
     console.log(`Unable to cancel subscription ${subscriptionId}: ${JSON.stringify(error.errorData, null, 2)}`);
     // handle error appropriately
   }
