@@ -53,6 +53,12 @@ API key for the app. You can find it in the Partners Dashboard.
 
 API secret key for the app. You can find it in the Partners Dashboard.
 
+### webhookKeyId
+
+`string`
+
+Optional expected RFC 9421 `keyid` parameter for webhook signature verification. Defaults to `apiKey` when set. Use this to verify Admin-created shop webhooks (`"shop:<shop-domain>"`) or custom-secret webhooks (`"default"`).
+
 ### scopes
 
 `string[] | AuthScopes` | :exclamation: **required**

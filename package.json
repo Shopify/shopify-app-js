@@ -20,6 +20,7 @@
   },
   "devDependencies": {
     "@changesets/cli": "^2.31.0",
+    "@cloudflare/workers-types": "^4.20260702.1",
     "@jest/types": "^30.4.1",
     "@rollup/plugin-commonjs": "^29.0.3",
     "@rollup/plugin-node-resolve": "^16.0.3",
