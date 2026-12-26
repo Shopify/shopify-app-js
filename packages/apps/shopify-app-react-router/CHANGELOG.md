@@ -1,5 +1,33 @@
 # @shopify/shopify-app-react-router
 
+## 4.0.8
+
+### Patch Changes
+
+- Updated dependencies [e4aa34c]
+- Updated dependencies [30a321c]
+  - @shopify/shopify-api@15.2.0
+  - @shopify/shopify-app-session-storage@7.0.8
+
+## 4.0.7
+
+### Patch Changes
+
+- 74c1d3a: Improve redaction:
+
+  - `authenticate.admin` no longer writes the session token to debug logs. The log entry now shows only whether the token came from the `Authorization` header or the `id_token` search param.
+
+- 74c1d3a: Misc changes:
+
+  - Embedded apps now always send a `Content-Security-Policy` `frame-ancestors` header. When a request has no valid `shop`, only the Shopify admin can frame the page, and a `Content-Security-Policy` your app has already set on the response is kept.
+  - `boundary.error` now shows the body of a `Response` your app throws as plain text instead of HTML. If you relied on it to render HTML from a thrown response, render that HTML in your own `ErrorBoundary`.
+
+- Updated dependencies [74c1d3a]
+- Updated dependencies [74c1d3a]
+- Updated dependencies [74c1d3a]
+  - @shopify/shopify-api@15.1.5
+  - @shopify/shopify-app-session-storage@7.0.7
+
 ## 4.0.6
 
 ### Patch Changes

@@ -1,6 +1,14 @@
 import {execSync} from 'child_process';
 
-import {createSHA256HMAC, asBase64} from '..';
+import {
+  asBase64,
+  createSHA256Digest,
+  createSHA256HMAC,
+  fromBase64,
+  importSHA256HMACVerifyKey,
+  timingSafeEqual,
+  verifySHA256HMAC,
+} from '..';
 import {ShopifyError} from '../../../lib/error';
 import {HashFormat} from '../types';
 import {hashString} from '../utils';
@@ -62,5 +70,42 @@ describe('hashString', () => {
     expect(() => hashString(testString, 'not-a-format' as any)).toThrow(
       ShopifyError,
     );
+  });
+});
+
+describe('SHA-256 digest, strict base64, and HMAC verification helpers', () => {
+  it('computes SHA-256 digest for string and Uint8Array payloads', async () => {
+    const emptyDigest = await createSHA256Digest('');
+    expect(asBase64(emptyDigest)).toEqual(
+      '47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=',
+    );
+
+    const bytesDigest = await createSHA256Digest(new Uint8Array(0));
+    expect(timingSafeEqual(emptyDigest, bytesDigest)).toBe(true);
+  });
+
+  it('decodes valid base64 and rejects malformed input', () => {
+    const decoded = fromBase64('Zm9v');
+    expect(decoded).toEqual(new Uint8Array([102, 111, 111]));
+    expect(fromBase64('AAA')).toBeNull();
+    expect(fromBase64('Zh==')).toBeNull();
+  });
+
+  it('verifies HMAC-SHA256 with imported verify keys and timingSafeEqual', async () => {
+    const key = await importSHA256HMACVerifyKey('secret-key');
+    const b64 = await createSHA256HMAC(
+      'secret-key',
+      'hello world',
+      HashFormat.Base64,
+    );
+    const sigBytes = fromBase64(b64)!;
+    expect(await verifySHA256HMAC(key, sigBytes, 'hello world')).toBe(true);
+    expect(await verifySHA256HMAC(key, sigBytes, 'tampered')).toBe(false);
+
+    const mutated = new Uint8Array(sigBytes);
+    mutated[0] ^= 0xff;
+    expect(timingSafeEqual(sigBytes, sigBytes)).toBe(true);
+    expect(timingSafeEqual(sigBytes, mutated)).toBe(false);
+    expect(timingSafeEqual(sigBytes, new Uint8Array(1))).toBe(false);
   });
 });

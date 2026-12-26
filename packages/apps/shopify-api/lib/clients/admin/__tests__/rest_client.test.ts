@@ -413,6 +413,25 @@ describe('REST client', () => {
     }).toMatchMadeHttpRequest();
   });
 
+  it('makes requests over HTTPS when the app host scheme is HTTP', async () => {
+    const shopify = shopifyApi(testConfig({hostScheme: 'http'}));
+
+    const client = new shopify.clients.Rest({session});
+
+    queueMockResponse(JSON.stringify(successResponse));
+
+    await expect(client.get({path: 'products'})).resolves.toEqual(
+      buildExpectedResponse(successResponse),
+    );
+
+    expect({
+      method: 'GET',
+      domain,
+      path: `/admin/api/${shopify.config.apiVersion}/products.json`,
+      headers: {[ShopifyHeader.AccessToken]: accessToken},
+    }).toMatchMadeHttpRequest();
+  });
+
   it('fails to instantiate without access token', () => {
     const shopify = shopifyApi(testConfig());
 

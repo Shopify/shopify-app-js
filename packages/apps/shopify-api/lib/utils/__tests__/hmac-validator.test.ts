@@ -145,7 +145,7 @@ describe('validateHmac', () => {
   describe('when signator is "appProxy"', () => {
     const options = {signator: 'appProxy' as HMACSignator};
     const queryParams = {
-      shop: 'the shop URL',
+      shop: 'the-shop.myshopify.com',
       logged_in_customer_id: '1',
       path_prefix: '/apps/my_app',
       timestamp: String(getCurrentTimeInSec() - 60),
@@ -156,7 +156,7 @@ describe('validateHmac', () => {
         testConfig({apiSecretKey: 'my super secret key'}),
       );
 
-      const queryString = `logged_in_customer_id=1path_prefix=/apps/my_appshop=the shop URLtimestamp=${queryParams.timestamp}`;
+      const queryString = `logged_in_customer_id=1path_prefix=/apps/my_appshop=the-shop.myshopify.comtimestamp=${queryParams.timestamp}`;
       const query = {
         ...queryParams,
         signature: createHmacSignature(
@@ -189,7 +189,7 @@ describe('validateHmac', () => {
       );
 
       // NB: keys are listed alphabetically
-      const queryString = `foo=barlogged_in_customer_id=1path_prefix=/apps/my_appshop=the shop URLtimestamp=${queryParams.timestamp}`;
+      const queryString = `foo=barlogged_in_customer_id=1path_prefix=/apps/my_appshop=the-shop.myshopify.comtimestamp=${queryParams.timestamp}`;
       const query = {
         ...queryParams,
         foo: 'bar',
@@ -214,7 +214,7 @@ describe('validateHmac', () => {
       query.set(
         'signature',
         createHmacSignature(
-          `consentGiven=true,falselogged_in_customer_id=1path_prefix=/apps/my_appshop=the shop URLtimestamp=${queryParams.timestamp}`,
+          `consentGiven=true,falselogged_in_customer_id=1path_prefix=/apps/my_appshop=the-shop.myshopify.comtimestamp=${queryParams.timestamp}`,
           shopify.config.apiSecretKey,
         ),
       );
@@ -371,6 +371,321 @@ describe('App Proxy HMAC hardening', () => {
       await expect(
         shopify.utils.validateHmac(query as any, options),
       ).rejects.toThrow('must not appear more than once');
+    },
+  );
+
+  test.each(['logged_in_customer_id', 'path_prefix'])(
+    'rejects a repeated %s',
+    async (param) => {
+      const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+      const params = {
+        shop: 'shop.myshopify.com',
+        timestamp: String(getCurrentTimeInSec() - 30),
+        signature: 'unused',
+      };
+      const searchParams = new URLSearchParams(params);
+      searchParams.append(param, 'first-value');
+      searchParams.append(param, 'second-value');
+      const plainObject = {...params, [param]: ['first-value', 'second-value']};
+
+      for (const query of [searchParams, plainObject as any]) {
+        await expect(
+          shopify.utils.validateHmac(query, options),
+        ).rejects.toThrow(
+          `Query parameter "${param}" must not appear more than once.`,
+        );
+      }
+    },
+  );
+
+  // Each row is a string that Shopify signed for one request, and a different
+  // query that joins into the same string.
+  test.each([
+    [
+      'a shop inside the value of another param',
+      (timestamp: string) =>
+        `logged_in_customer_id=path_prefix=/apps/pr=1shop=victim.myshopify.comshopz=shop=attacker.myshopify.comtimestamp=${timestamp}`,
+      {
+        logged_in_customer_id: '',
+        path_prefix: '/apps/p',
+        r: '1',
+        shop: 'victim.myshopify.com',
+        shopz: 'shop=attacker.myshopify.com',
+      },
+    ],
+    [
+      'a customer ID inside the value of another param',
+      (timestamp: string) =>
+        `a=1logged_in_customer_id=42m=logged_in_customer_id=path_prefix=/apps/pshop=shop.myshopify.comtimestamp=${timestamp}`,
+      {
+        a: '1',
+        logged_in_customer_id: '42',
+        m: 'logged_in_customer_id=',
+        path_prefix: '/apps/p',
+        shop: 'shop.myshopify.com',
+      },
+    ],
+    [
+      'a shop param name split across two params',
+      (timestamp: string) =>
+        `a=1logged_in_customer_id=path_prefix=/apps/pshop=attacker.myshopify.comshopz=shop=victim.myshopify.comtimestamp=${timestamp}`,
+      {
+        a: '1logged_in_customer_i',
+        d: 'pat',
+        h_prefix: '/apps/psho',
+        p: 'attacker.myshopify.comshopz=',
+        shop: 'victim.myshopify.com',
+      },
+    ],
+    [
+      'a customer ID param name split across two params',
+      (timestamp: string) =>
+        `a=1logged_in_customer_id=m=logged_in_customer_id=42path_prefix=/apps/pshop=shop.myshopify.comtimestamp=${timestamp}`,
+      {
+        a: '1logged_in_customer_i',
+        d: 'm=',
+        logged_in_customer_id: '42',
+        path_prefix: '/apps/p',
+        shop: 'shop.myshopify.com',
+      },
+    ],
+    [
+      'a customer ID param name split across two params, with no customer ID param',
+      (timestamp: string) =>
+        `a=1logged_in_customer_id=42path_prefix=/apps/pshop=shop.myshopify.comtimestamp=${timestamp}`,
+      {
+        a: '1logged_in_customer_i',
+        d: '42',
+        path_prefix: '/apps/p',
+        shop: 'shop.myshopify.com',
+      },
+    ],
+  ])(
+    'rejects a query that can be read in more than one way: %s',
+    async (_label, signedString, params) => {
+      const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+      const timestamp = String(getCurrentTimeInSec() - 30);
+      const query = new URLSearchParams({
+        ...params,
+        timestamp,
+        signature: createHmacSignature(signedString(timestamp), SECRET),
+      });
+
+      await expect(shopify.utils.validateHmac(query, options)).rejects.toThrow(
+        'is ambiguous.',
+      );
+    },
+  );
+
+  // Each row is a string that Shopify signed for one request, and a different
+  // query that joins into the same string by moving the end of a value.
+  test.each([
+    [
+      'a shop that takes the start of the next param name',
+      'Query parameter "shop" is not a valid shop domain.',
+      (timestamp: string) =>
+        `logged_in_customer_id=path_prefix=/apps/pshop=attacker.myshopify.comsshop2=1timestamp=${timestamp}`,
+      {
+        logged_in_customer_id: '',
+        path_prefix: '/apps/p',
+        shop: 'attacker.myshopify.coms',
+        shop2: '1',
+      },
+    ],
+    [
+      'a shop that is cut short',
+      'Query parameter "shop" is not a valid shop domain.',
+      (timestamp: string) =>
+        `logged_in_customer_id=path_prefix=/apps/pshop=foostore.myshopify.comsz=1timestamp=${timestamp}`,
+      {
+        logged_in_customer_id: '',
+        path_prefix: '/apps/p',
+        shop: 'foo',
+        'store.myshopify.comsz': '1',
+      },
+    ],
+    [
+      'a shop that takes in the next param',
+      'Query parameter "shop" is not a valid shop domain.',
+      (timestamp: string) =>
+        `logged_in_customer_id=path_prefix=/apps/pshop=attacker.myshopify.comshp=@victim.myshopify.comtimestamp=${timestamp}`,
+      {
+        logged_in_customer_id: '',
+        path_prefix: '/apps/p',
+        shop: 'attacker.myshopify.comshp=@victim.myshopify.com',
+      },
+    ],
+    [
+      'a customer ID that takes in the next param',
+      'Query parameter "logged_in_customer_id" is not a customer ID.',
+      (timestamp: string) =>
+        `logged_in_customer_id=m=42path_prefix=/apps/pshop=shop.myshopify.comtimestamp=${timestamp}`,
+      {
+        logged_in_customer_id: 'm=42',
+        path_prefix: '/apps/p',
+        shop: 'shop.myshopify.com',
+      },
+    ],
+  ])(
+    'rejects a query with %s',
+    async (_label, message, signedString, params) => {
+      const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+      const timestamp = String(getCurrentTimeInSec() - 30);
+      const query = new URLSearchParams({
+        ...params,
+        timestamp,
+        signature: createHmacSignature(signedString(timestamp), SECRET),
+      });
+
+      await expect(shopify.utils.validateHmac(query, options)).rejects.toThrow(
+        message,
+      );
+    },
+  );
+
+  test.each(['shop.myshopify.com/', 'admin.shopify.com/store/shop'])(
+    'rejects %s as the shop',
+    async (shop) => {
+      const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+      const timestamp = String(getCurrentTimeInSec() - 30);
+      const canonical = `logged_in_customer_id=path_prefix=/apps/my_appshop=${shop}timestamp=${timestamp}`;
+      const query = new URLSearchParams({
+        logged_in_customer_id: '',
+        path_prefix: '/apps/my_app',
+        shop,
+        timestamp,
+        signature: createHmacSignature(canonical, SECRET),
+      });
+
+      await expect(shopify.utils.validateHmac(query, options)).rejects.toThrow(
+        'Query parameter "shop" is not a valid shop domain.',
+      );
+    },
+  );
+
+  test('authenticates a request from a customer who is not logged in', async () => {
+    const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+    const timestamp = String(getCurrentTimeInSec() - 30);
+    const canonical = `logged_in_customer_id=path_prefix=/apps/my_appshop=shop.myshopify.comtimestamp=${timestamp}`;
+    const query = new URLSearchParams({
+      logged_in_customer_id: '',
+      path_prefix: '/apps/my_app',
+      shop: 'shop.myshopify.com',
+      timestamp,
+      signature: createHmacSignature(canonical, SECRET),
+    });
+
+    await expect(shopify.utils.validateHmac(query, options)).resolves.toBe(
+      true,
+    );
+  });
+
+  test('authenticates an application param whose name starts with the name of a Shopify param', async () => {
+    const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+    const timestamp = String(getCurrentTimeInSec() - 30);
+    const canonical = `logged_in_customer_id=1path_prefix=/apps/my_appshop=shop.myshopify.comshop_id=5timestamp=${timestamp}`;
+    const query = new URLSearchParams({
+      logged_in_customer_id: '1',
+      path_prefix: '/apps/my_app',
+      shop: 'shop.myshopify.com',
+      shop_id: '5',
+      timestamp,
+      signature: createHmacSignature(canonical, SECRET),
+    });
+
+    await expect(shopify.utils.validateHmac(query, options)).resolves.toBe(
+      true,
+    );
+  });
+
+  test.each([
+    ['a name that starts with an upper-case letter', {Page: '2'}],
+    ['a name that extends another name with a digit', {tag: 'a', tag2: 'b'}],
+  ])(
+    'authenticates an App Proxy request with %s',
+    async (_description, appParams) => {
+      const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+      const params: Record<string, string> = {
+        logged_in_customer_id: '',
+        path_prefix: '/apps/my_app',
+        shop: 'shop.myshopify.com',
+        timestamp: String(getCurrentTimeInSec() - 30),
+        ...appParams,
+      };
+      // Shopify signs the `key=value` pairs sorted by character code.
+      const canonical = Object.entries(params)
+        .map(([key, value]) => `${key}=${value}`)
+        .sort()
+        .join('');
+      const query = new URLSearchParams({
+        ...params,
+        signature: createHmacSignature(canonical, SECRET),
+      });
+
+      await expect(
+        shopify.utils.validateHmac(query, {signator: 'appProxy'}),
+      ).resolves.toBe(true);
+    },
+  );
+
+  test.each(['customer_timestamp', 'myshop', 'workshop', 'z_path_prefix'])(
+    'authenticates an application param named %s',
+    async (name) => {
+      const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+      const params: Record<string, string> = {
+        logged_in_customer_id: '',
+        path_prefix: '/apps/my_app',
+        shop: 'shop.myshopify.com',
+        timestamp: String(getCurrentTimeInSec() - 30),
+        [name]: '1',
+      };
+      const canonical = Object.keys(params)
+        .sort()
+        .map((key) => `${key}=${params[key]}`)
+        .join('');
+      const query = new URLSearchParams({
+        ...params,
+        signature: createHmacSignature(canonical, SECRET),
+      });
+
+      await expect(shopify.utils.validateHmac(query, options)).resolves.toBe(
+        true,
+      );
+    },
+  );
+
+  test.each(['start_timestamp', 'pet_shop', 'm_path_prefix'])(
+    'rejects an application param named %s, which sorts where it could be read as a Shopify param',
+    async (name) => {
+      const shopify = shopifyApi(testConfig({apiSecretKey: SECRET}));
+
+      const params: Record<string, string> = {
+        logged_in_customer_id: '',
+        path_prefix: '/apps/my_app',
+        shop: 'shop.myshopify.com',
+        timestamp: String(getCurrentTimeInSec() - 30),
+        [name]: '1',
+      };
+      const canonical = Object.keys(params)
+        .sort()
+        .map((key) => `${key}=${params[key]}`)
+        .join('');
+      const query = new URLSearchParams({
+        ...params,
+        signature: createHmacSignature(canonical, SECRET),
+      });
+
+      await expect(shopify.utils.validateHmac(query, options)).rejects.toThrow(
+        'is ambiguous.',
+      );
     },
   );
 

@@ -209,7 +209,10 @@ async function getSessionTokenContext(
 
   logger.debug('Attempting to authenticate session token', {
     shop: getShopFromRequest(request),
-    sessionTokenSource: headerSessionToken ? 'header' : 'search param',
+    sessionToken: JSON.stringify({
+      header: Boolean(headerSessionToken),
+      search: Boolean(searchParamSessionToken),
+    }),
   });
 
   if (config.distribution !== AppDistribution.ShopifyAdmin) {

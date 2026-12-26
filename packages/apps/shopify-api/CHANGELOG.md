@@ -1,5 +1,33 @@
 # Changelog
 
+## 15.2.0
+
+### Minor Changes
+
+- e4aa34c: `createClientAssertion` now signs with ML-DSA-65 keys, the post-quantum algorithm that Shopify accepts for client assertion keys. Pass an ML-DSA-65 private `CryptoKey`, and the assertion's `alg` is `ML-DSA-65` (RFC 9964). This needs a runtime whose Web Crypto API implements ML-DSA, such as Node.js 24.7 or later; on Node.js 22 and Cloudflare Workers, keep signing with an RSA key of 3072 bits or more. ML-DSA-44 and ML-DSA-87 keys throw `InvalidClientAssertionError`, because Shopify accepts only ML-DSA-65.
+- 30a321c: `createClientAssertion` now logs a one-time deprecation warning per process when signing with an `ES256` (ECDSA P-256) key or an RSA key shorter than 3072 bits (2048 to 3071 bits), recommending rotation to an `ML-DSA-65` key or an RSA key of at least 3072 bits. Existing registered `ES256` and 2048-to-3071-bit RSA keys continue to sign valid JWTs without breaking changes.
+
+## 15.1.5
+
+### Patch Changes
+
+- 74c1d3a: Harden request validation:
+
+  - `shopify.webhooks.validate`, `shopify.webhooks.process`, `shopify.flow.validate`, and `shopify.fulfillmentService.validate` now reject a request when its body isn't a JSON object that starts with `{`. If any of your webhook subscriptions deliver XML, switch them to JSON before you upgrade.
+  - `shopify.utils.validateHmac` now rejects an app proxy request when `shop` isn't a valid shop domain, when `logged_in_customer_id` contains anything but digits, and when the request repeats `logged_in_customer_id`, `path_prefix`, `shop`, or `timestamp`, or has more than one place in its query string where those parameters could start. A query parameter of your own whose name ends in one of those names is still accepted unless it sorts where it could be read as that parameter: `customer_timestamp` is accepted, and `start_timestamp`, which sorts between `shop` and `timestamp`, is rejected. Rename a parameter that is rejected. It also now sorts query parameters the way Shopify does, so a request is no longer rejected when a parameter name starts with an upper-case letter, or extends another name with a digit, such as `tag` and `tag2`.
+  - `shopify.auth.callback` now reads `shop` and `code` from the same query values it checks the HMAC against, and throws `InvalidOAuthError` when the callback repeats a query parameter.
+
+- 74c1d3a: Improve redaction:
+
+  - The `InvalidJwtError` that `shopify.session.decodeSessionToken` throws no longer has the session token in its message.
+
+- 74c1d3a: Misc changes:
+
+  - REST resources now percent-encode IDs before adding them to the request path, and throw a `RestResourceError` when an ID is `.` or `..`. `find()` now also throws a `RestResourceError` when the resource's own ID is missing or empty, instead of requesting the list endpoint.
+  - REST resources now ignore `__proto__` and `constructor` keys in the data they load.
+  - The REST client now always calls the shop over HTTPS. The `hostScheme` setting only applies to your app's own URL.
+  - `billing.createUsageRecord` now sends the `idempotencyKey` you pass to Shopify, so repeating a call with the same key doesn't create a second usage record.
+
 ## 15.1.4
 
 ### Patch Changes

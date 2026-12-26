@@ -28,6 +28,14 @@ export interface ConfigParams<
    */
   apiSecretKey: string;
   /**
+   * Optional expected RFC 9421 `keyid` parameter for webhook signature verification.
+   * Defaults to `apiKey` when not specified.
+   *
+   * Useful for Admin-created shop webhooks (`"shop:<domain>"`) or custom-secret
+   * webhooks (`"default"`).
+   */
+  webhookKeyId?: string;
+  /**
    * The scopes your app needs to access the API. Not required if using Shopify managed installation.
    */
   scopes?: string[] | AuthScopes;

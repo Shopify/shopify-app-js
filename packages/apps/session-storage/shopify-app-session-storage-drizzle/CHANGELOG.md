@@ -1,5 +1,9 @@
 # @shopify/shopify-app-session-storage-drizzle
 
+## 6.0.8
+
+## 6.0.7
+
 ## 6.0.6
 
 ## 6.0.5

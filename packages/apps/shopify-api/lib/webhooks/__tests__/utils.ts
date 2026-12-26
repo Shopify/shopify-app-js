@@ -98,3 +98,73 @@ export function headers({
 export function hmac(secret: string, body: string) {
   return crypto.createHmac('sha256', secret).update(body).digest('base64');
 }
+
+export function signRfc9421Webhook({
+  body,
+  headers: baseHeaders,
+  secret,
+  coveredHeaders,
+  created,
+  expires = created + 300,
+  keyId,
+  label = 'shopify-webhook',
+  alg = 'hmac-sha256',
+  tag = 'shopify-webhook-v1',
+}: {
+  body: string;
+  headers: Record<string, string>;
+  secret: string;
+  coveredHeaders?: string[];
+  created: number;
+  expires?: number;
+  keyId: string;
+  label?: string;
+  alg?: string;
+  tag?: string;
+}): Record<string, string> {
+  const digestB64 = crypto
+    .createHash('sha256')
+    .update(body, 'utf8')
+    .digest('base64');
+  const contentDigest = `sha-256=:${digestB64}:`;
+
+  const allHeaders: Record<string, string> = {
+    ...baseHeaders,
+    'Content-Digest': contentDigest,
+  };
+
+  const lowerMap = new Map<string, string>();
+  for (const [k, v] of Object.entries(allHeaders)) {
+    lowerMap.set(k.toLowerCase(), v.trim());
+  }
+
+  const components = coveredHeaders ?? [
+    'content-digest',
+    ...[...lowerMap.keys()]
+      .filter(
+        (k) =>
+          k !== 'content-digest' &&
+          k !== 'x-shopify-hmac-sha256' &&
+          k !== 'shopify-hmac-sha256',
+      )
+      .sort(),
+  ];
+
+  const componentList = components.map((c) => `"${c}"`).join(' ');
+  const sigParams = `(${componentList});created=${created};expires=${expires};keyid="${keyId}";alg="${alg}";tag="${tag}"`;
+
+  const baseLines = components.map((c) => `"${c}": ${lowerMap.get(c) ?? ''}`);
+  baseLines.push(`"@signature-params": ${sigParams}`);
+  const signatureBase = baseLines.join('\n');
+
+  const sigB64 = crypto
+    .createHmac('sha256', secret)
+    .update(signatureBase, 'utf8')
+    .digest('base64');
+
+  return {
+    ...allHeaders,
+    'Signature-Input': `${label}=${sigParams}`,
+    Signature: `${label}=:${sigB64}:`,
+  };
+}

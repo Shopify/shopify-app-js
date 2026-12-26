@@ -90,6 +90,14 @@ export class Base {
       }
     }
 
+    // find() passes the resource's own ID in urlIds. Without a value for it, the request would
+    // fall back to a collection path and find() would return that collection's first record.
+    if (this.primaryKey in urlIds && !urlIds[this.primaryKey]) {
+      throw new RestResourceError(
+        `No ${this.primaryKey} given for request, cannot find path`,
+      );
+    }
+
     const response = await this.request<T>({
       http_method: 'get',
       operation: 'get',
@@ -206,10 +214,19 @@ export class Base {
       }
 
       specificity = path.ids.length;
-      match = path.path.replace(
-        /(<([^>]+)>)/g,
-        (_m1, _m2, id) => `${pathUrlIds[id]}`,
-      );
+      match = path.path.replace(/(<([^>]+)>)/g, (_m1, _m2, id) => {
+        const segment = `${pathUrlIds[id]}`;
+
+        // An ID fills exactly one path segment. Encoding keeps "/", "?", and "#" inside it, but
+        // "." and ".." have nothing to encode and would still point at another segment.
+        if (segment === '.' || segment === '..') {
+          throw new RestResourceError(
+            `Invalid ${id} for a REST resource path: "${segment}"`,
+          );
+        }
+
+        return encodeURIComponent(segment);
+      });
     });
 
     if (!match) {
@@ -369,6 +386,11 @@ export class Base {
     const {hasMany, hasOne} = this.resource();
 
     Object.entries(data).forEach(([attribute, val]) => {
+      // Assigning these keys would replace the instance's prototype or constructor.
+      if (attribute === '__proto__' || attribute === 'constructor') {
+        return;
+      }
+
       if (attribute in hasMany) {
         const HasManyResource: typeof Base = hasMany[attribute];
         this[attribute] = [];

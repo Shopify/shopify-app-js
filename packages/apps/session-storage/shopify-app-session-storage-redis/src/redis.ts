@@ -43,7 +43,7 @@ export class RedisSessionStorage implements SessionStorage {
   ) {
     return new RedisSessionStorage(
       new URL(
-        `redis://${encodeURIComponent(username)}:${encodeURIComponent(
+        `rediss://${encodeURIComponent(username)}:${encodeURIComponent(
           password,
         )}@${host}/${db}`,
       ),

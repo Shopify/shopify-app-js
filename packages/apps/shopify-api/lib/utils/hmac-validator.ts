@@ -14,6 +14,7 @@ import {safeCompare} from '../auth/oauth/safe-compare';
 import {WEBHOOK_HEADER_NAMES, WebhookTypeValue} from '../webhooks/types';
 
 import ProcessedQuery from './processed-query';
+import {sanitizeShop} from './shop-validator';
 import {
   ValidationErrorReason,
   ValidationInvalid,
@@ -25,10 +26,25 @@ import {
 const HMAC_TIMESTAMP_PERMITTED_CLOCK_TOLERANCE_SEC = 90;
 const APP_PROXY_SINGLE_VALUE_PARAMS = new Set([
   'hmac',
+  'logged_in_customer_id',
+  'path_prefix',
   'shop',
   'signature',
   'timestamp',
 ]);
+
+// Shopify adds these to every app proxy request. The signed string joins
+// `key=value` pairs with no delimiter, so text inside one parameter, or text
+// that runs from one parameter into the next, can stand in for another.
+// Sorting puts these parameters in the order below, so a request is ambiguous,
+// and is rejected, when there is more than one way to find their names in the
+// signed string in that order.
+const APP_PROXY_RESERVED_PARAMS = [
+  'logged_in_customer_id',
+  'path_prefix',
+  'shop',
+  'timestamp',
+];
 
 export type HMACSignator = 'admin' | 'appProxy';
 type HmacQuery = AuthQuery | URLSearchParams;
@@ -58,11 +74,75 @@ function stringifyQueryForAdmin(query: AuthQuery): string {
 }
 
 function stringifyQueryForAppProxy(query: AuthQuery): string {
+  // Shopify sorts the `key=value` pairs by character code, so localeCompare
+  // can't be used here.
   return Object.entries(query)
-    .sort(([val1], [val2]) => val1.localeCompare(val2))
-    .reduce((acc, [key, value]) => {
-      return `${acc}${key}=${Array.isArray(value) ? value.join(',') : value}`;
-    }, '');
+    .map(
+      ([key, value]) =>
+        `${key}=${Array.isArray(value) ? value.join(',') : value}`,
+    )
+    .sort()
+    .join('');
+}
+
+function assertUnambiguousAppProxyQuery(query: AuthQuery) {
+  const {hmac: _hmac, signature: _signature, ...signedQuery} = query;
+  const signedString = stringifyQueryForAppProxy(signedQuery);
+
+  const present = APP_PROXY_RESERVED_PARAMS.filter(
+    (reserved) => reserved in signedQuery,
+  );
+
+  for (const reserved of APP_PROXY_RESERVED_PARAMS) {
+    if (!present.includes(reserved) && signedString.includes(`${reserved}=`)) {
+      throw new ShopifyErrors.InvalidHmacError(
+        `Query parameter "${reserved}" is ambiguous.`,
+      );
+    }
+  }
+
+  if (present.length === 0) {
+    return;
+  }
+
+  // ways[i] counts the ways to find the first i names, in order, in the part of
+  // the string scanned so far. Two is enough to know the query is ambiguous.
+  const ways = [1, ...present.map(() => 0)];
+  const names = new RegExp(`(?=(${present.join('|')})=)`, 'g');
+  for (const [, name] of signedString.matchAll(names)) {
+    const index = present.indexOf(name);
+    ways[index + 1] = Math.min(ways[index + 1] + ways[index], 2);
+  }
+
+  if (ways[present.length] !== 1) {
+    throw new ShopifyErrors.InvalidHmacError(
+      'The app proxy query is ambiguous.',
+    );
+  }
+}
+
+// The end of a value is not marked in the signed string either, so a value can
+// be cut short or run on into the text after it. The shop and the customer ID
+// must still have the form Shopify sends.
+function assertValidAppProxyValues(config: ConfigInterface, query: AuthQuery) {
+  const {shop, logged_in_customer_id: customerId} = query;
+
+  // Shopify sends the bare shop domain. sanitizeShop also accepts trailing
+  // slashes and admin.shopify.com/store/<handle>.
+  if (
+    shop !== undefined &&
+    (String(shop).includes('/') || !sanitizeShop(config)(shop))
+  ) {
+    throw new ShopifyErrors.InvalidHmacError(
+      'Query parameter "shop" is not a valid shop domain.',
+    );
+  }
+
+  if (customerId !== undefined && !/^[0-9]*$/.test(customerId)) {
+    throw new ShopifyErrors.InvalidHmacError(
+      'Query parameter "logged_in_customer_id" is not a customer ID.',
+    );
+  }
 }
 
 export function generateLocalHmac(config: ConfigInterface) {
@@ -98,6 +178,11 @@ export function validateHmac(config: ConfigInterface) {
       throw new ShopifyErrors.InvalidHmacError(
         'Query does not contain a signature value.',
       );
+    }
+
+    if (signator === 'appProxy') {
+      assertUnambiguousAppProxyQuery(normalizedQuery);
+      assertValidAppProxyValues(config, normalizedQuery);
     }
 
     validateHmacTimestamp(normalizedQuery);
@@ -196,8 +281,31 @@ export function validateHmacFromRequestFactory(config: ConfigInterface) {
       return fail(ValidationErrorReason.InvalidHmac, type, config);
     }
 
+    // Webhook, Flow, and fulfillment service payloads are JSON objects that
+    // start with "{". Any other body is rejected, even when its HMAC is valid.
+    if (!isJsonObject(rawBody)) {
+      return fail(ValidationErrorReason.InvalidHmac, type, config);
+    }
+
     return succeed(type, config);
   };
+}
+
+export function isJsonObject(rawBody: string): boolean {
+  // The body must start with "{", with nothing before it. String() keeps
+  // untyped callers that pass a Buffer working.
+  if (!String(rawBody).startsWith('{')) {
+    return false;
+  }
+
+  try {
+    const parsed = JSON.parse(rawBody);
+    return (
+      typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+    );
+  } catch {
+    return false;
+  }
 }
 
 function validateHmacTimestamp(query: AuthQuery) {

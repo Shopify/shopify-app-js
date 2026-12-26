@@ -28,6 +28,32 @@ const {session} = await shopify.auth.clientCredentials({
 > [!NOTE]
 > It has to be a `CryptoKey`. A Node `KeyObject` is not accepted, so only use import functions that return a `CryptoKey`: `jose`'s `importPKCS8` and `importJWK` return a `KeyObject` on Node in v5, and a `CryptoKey` from v6 onwards.
 
+### Importing an ML-DSA-65 key
+
+Use ML-DSA-65 for new keys. It is a post-quantum signature algorithm, and the assertion's `alg` is `ML-DSA-65` ([RFC 9964](https://www.rfc-editor.org/rfc/rfc9964)). OpenSSL 3.5 or later can generate the key: `openssl genpkey -algorithm ML-DSA-65 -out private.pem`. Import the PEM as PKCS#8:
+
+```ts
+const der = Buffer.from(
+  pem.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '').replace(/\s/g, ''),
+  'base64',
+);
+
+const privateKey = await crypto.subtle.importKey(
+  'pkcs8',
+  der,
+  {name: 'ML-DSA-65'},
+  false,
+  ['sign'],
+);
+```
+
+Node.js imports an ML-DSA PKCS#8 key only when the key holds its seed. The default output of `openssl genpkey` holds it.
+
+`crypto.createPublicKey(pem).export({format: 'jwk'})` gives the public key as an `AKP` JWK, with the members `kty`, `alg` and `pub`. That is the form Shopify registers for an ML-DSA-65 key.
+
+> [!IMPORTANT]
+> An ML-DSA-65 `CryptoKey` needs a runtime whose Web Crypto API implements ML-DSA. Node.js 24.7 and later do. Some Node.js 24 releases print an `ExperimentalWarning` when they first use the algorithm. Node.js 22 and Cloudflare Workers do not implement ML-DSA yet: there, `crypto.subtle.importKey` throws `NotSupportedError`. On those runtimes, sign with an RSA key of 3072 bits or more.
+
 ### Signing without a configured object
 
 The same function is exported from the package root, for code that holds a key but has no `shopifyApi` object — a signing service, for example. It reads no configuration, so every value is explicit:
@@ -75,14 +101,20 @@ The identifier you registered for this key, used as the `kid` header. This funct
 
 `CryptoKey` | :exclamation: required
 
-The private signing key. Two kinds of key are accepted, and the algorithm is chosen from the key rather than from an option:
+The private signing key. The algorithm is chosen from the key rather than from an option:
 
-| Key                                                      | Algorithm |
-| -------------------------------------------------------- | --------- |
-| RSASSA-PKCS1-v1_5, SHA-256, modulus of 2048 bits or more | `RS256`   |
-| ECDSA, P-256                                             | `ES256`   |
+| Key                                                      | Algorithm   | Status                               |
+| -------------------------------------------------------- | ----------- | ------------------------------------ |
+| ML-DSA-65                                                | `ML-DSA-65` | Recommended                          |
+| RSASSA-PKCS1-v1_5, SHA-256, modulus of 3072 bits or more | `RS256`     | Recommended for RSA                  |
+| RSASSA-PKCS1-v1_5, SHA-256, modulus of 2048 to 3071 bits | `RS256`     | Deprecated (logs a one-time warning) |
+| ECDSA, P-256                                             | `ES256`     | Deprecated (logs a one-time warning) |
 
-Anything else is rejected, including public keys, keys without the `sign` usage, RSA keys below 2048 bits, RSA-PSS keys, other curves, and HMAC secrets.
+For newly registered client-assertion keys, Shopify accepts `ML-DSA-65` keys and RSA keys of at least 3072 bits. Use `ML-DSA-65` where the runtime supports it (see [Importing an ML-DSA-65 key](#importing-an-ml-dsa-65-key)), and `RS256` with a key of 3072 bits or more where it does not.
+
+Shopify no longer accepts new `ES256` keys or RSA keys shorter than 3072 bits, though existing registered keys continue to work. Signing with an `ES256` key or a 2048-to-3071-bit RSA key still returns a valid JWT and emits a deprecation warning once per deprecated key kind per process (through the configured logger at `Warning` severity for `shopify.auth.createClientAssertion`, or `console.warn` for the standalone `createClientAssertion` export), recommending rotation to an `ML-DSA-65` key or an RSA key of at least 3072 bits.
+
+ML-DSA-44 and ML-DSA-87 keys are rejected, because Shopify accepts only ML-DSA-65. Anything else is rejected too, including public keys, keys without the `sign` usage, RSA keys below 2048 bits, RSA-PSS keys, other ECDSA curves, and HMAC secrets.
 
 ### lifetimeSeconds
 
@@ -118,7 +150,7 @@ Your app supplies the identity and the key; this function supplies the rest of t
 
 ```text
 header:
-  alg = RS256 or ES256, selected from the key
+  alg = ML-DSA-65, RS256, or ES256, selected from the key
   typ = JWT
   kid = your registered identifier
 

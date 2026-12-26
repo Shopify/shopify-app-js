@@ -446,6 +446,42 @@ describe('callback', () => {
     }
   });
 
+  test.each(['shop', 'code', 'host', 'state', 'timestamp', 'hmac'])(
+    'throws an error when the callback repeats the %s param',
+    async (param) => {
+      const shopify = shopifyApi(testConfig());
+
+      const beginResponse: NormalizedResponse = await shopify.auth.begin({
+        shop,
+        isOnline: false,
+        callbackPath: '/some-callback',
+        rawRequest: request,
+      });
+      setCallbackCookieFromResponse(
+        request,
+        beginResponse,
+        shopify.config.apiSecretKey,
+      );
+
+      const testCallbackQuery: QueryMock = {
+        shop,
+        host: 'c29tZXNob3AubXlzaG9waWZ5LmlvL2FkbWlu',
+        state: VALID_NONCE,
+        timestamp: getCurrentTimeInSec().toString(),
+        code: 'some random auth code',
+      };
+      testCallbackQuery.hmac = await generateLocalHmac(shopify.config)(
+        testCallbackQuery,
+      );
+      const unsignedQuery = new URLSearchParams({[param]: 'another value'});
+      request.url += `?${unsignedQuery.toString()}&${new URLSearchParams(testCallbackQuery).toString()}`;
+
+      await expect(
+        shopify.auth.callback({rawRequest: request}),
+      ).rejects.toThrow(ShopifyErrors.InvalidOAuthError);
+    },
+  );
+
   test('requests access token for valid callbacks with online access and creates session with expiration and onlineAccessInfo', async () => {
     const shopify = shopifyApi(testConfig());
 
