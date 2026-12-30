@@ -154,6 +154,32 @@ describe('shopify.billing.createUsageRecord', () => {
     }).toMatchMadeHttpRequest();
   });
 
+  test('converts the price amount returned by the API to a number', async () => {
+    const shopify = shopifyApi(testConfig({billing}));
+    queueMockResponses([
+      JSON.stringify({
+        data: {
+          appUsageRecordCreate: {
+            appUsageRecord: {
+              ...Responses.APP_USAGE_RECORD,
+              price: {amount: '1.25', currencyCode: 'USD'},
+            },
+            userErrors: [],
+          },
+        },
+      }),
+    ]);
+
+    const response = await shopify.billing.createUsageRecord({
+      session,
+      description: Responses.USAGE_RECORD_DESCRIPTION,
+      price: Responses.USAGE_RECORD_PRICE,
+      subscriptionLineItemId: Responses.USAGE_RECORD_SUBSCRIPTION_ID,
+    });
+
+    expect(response.price).toEqual({amount: 1.25, currencyCode: 'USD'});
+  });
+
   test('throws a BillingError when an error occurs', async () => {
     const shopify = shopifyApi(testConfig({billing}));
     queueMockResponses([Responses.USAGE_RECORD_CREATE_RESPONSE_ERROR]);
