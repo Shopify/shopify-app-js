@@ -115,7 +115,7 @@ export function createUsageRecord(
 
       const appUsageRecord =
         response.data?.appUsageRecordCreate?.appUsageRecord!;
-      convertAppRecurringPricingMoney(appUsageRecord.price);
+      convertAppRecurringPricingMoney(appUsageRecord);
       convertAppUsagePricingMoney(
         appUsageRecord.subscriptionLineItem.plan.pricingDetails,
       );
